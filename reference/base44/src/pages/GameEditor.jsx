@@ -1,0 +1,27 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, ArrowLeft, Eye, Save, Send, Check, Loader2 } from 'lucide-react';
+import { adminCall } from '@/lib/labAdmin';
+import { blankGame, cleanGame, gameError, statuses } from '@/components/lab/gameHelpers';
+import GameBasics from '@/components/lab/GameBasics';
+import PayoffEditor from '@/components/lab/PayoffEditor';
+import InstructionsEditor from '@/components/lab/InstructionsEditor';
+import QuestionsEditor from '@/components/lab/QuestionsEditor';
+import GamePreview from '@/components/lab/GamePreview';
+const steps = ['פרטי המשחק', 'טבלת תשלומים', 'הוראות למשתתפים', 'שאלות הבנה'];
+export default function GameEditor() {
+  const { id } = useParams(), navigate = useNavigate(), qc = useQueryClient();
+  const [game, setGame] = useState(blankGame), [step, setStep] = useState(0), [preview, setPreview] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const { data, isPending, error: loadError } = useQuery({ queryKey: ['game', id], queryFn: () => adminCall('adminGames', { action: 'get', id }).then(d => d.game), enabled: !!id });
+  useEffect(() => { setGame(data ? { ...blankGame(), ...data } : blankGame()); setStep(0); }, [data, id]);
+  const save = async status => {
+    const validation = gameError(game, status !== 'draft'); if (validation) { setError(validation); return; }
+    setBusy(true); setError('');
+    try { const payload = cleanGame({ ...game, status }); await adminCall('adminGames', { action: 'save', id: id || null, data: payload }); await qc.invalidateQueries({ queryKey: ['games'] }); await qc.invalidateQueries({ queryKey: ['game', id] }); navigate('/games'); }
+    catch (e) { setError(e.message || 'השמירה נכשלה. נסו שוב.'); } finally { setBusy(false); }
+  };
+  if (id && isPending) return <div className="page-loading"><Loader2 className="animate-spin" />טוען משחק…</div>;
+  if (loadError || (id && !data)) return <div className="inline-empty">המשחק לא נמצא או שאינו זמין.<Link to="/games" className="text-link">חזרה למשחקים</Link></div>;
+  return <><Link className="back-link" to="/games"><ArrowRight size={16} /> חזרה למשחקים</Link><div className="page-heading editor-heading"><div><div className="title-with-status"><h1>{id ? game.title : 'יוצרים משחק חדש'}</h1><span className={`status-badge ${statuses[game.status].className}`}>{statuses[game.status].label}</span></div><p>מגדירים את הכללים. מפנים מקום לתובנות.</p></div><button className="btn btn-secondary" onClick={() => setPreview(true)}><Eye size={17} /> תצוגת משתתף</button></div>{game.status === 'approved' && <div className="info-note mb-5">שמירת שינויים תחזיר את המשחק לטיוטה לבדיקה מחדש. ניסויים שכבר הוגדרו שומרים עותק נפרד של המשחק.</div>}{game.review_note && game.status === 'draft' && <div className="warning-note">הערות לתיקון: {game.review_note}</div>}<div className="editor-grid"><aside className="editor-steps">{steps.map((label, i) => <button key={label} className={`editor-step ${i === step ? 'current' : ''}`} onClick={() => setStep(i)}><span>{i < step ? <Check size={15} /> : `0${i + 1}`}</span><div><b>{label}</b><small>{['שם ופעולות לכל שחקן', 'נקודות ויחס המרה', 'מסבירים את כללי המשחק', 'מוודאים הבנה לפני ההתחלה'][i]}</small></div></button>)}<div className="editor-note">המשחק נשמר כטיוטה.<br />רק לאחר אישור אפשר להגדיר ממנו ניסוי.</div></aside><section className="panel editor-panel">{step === 0 && <GameBasics game={game} setGame={setGame} />}{step === 1 && <PayoffEditor game={game} setGame={setGame} />}{step === 2 && <InstructionsEditor game={game} setGame={setGame} />}{step === 3 && <QuestionsEditor questions={game.questions} onChange={questions => setGame(g => ({ ...g, questions }))} />}<div className="step-navigation"><button className="text-link" disabled={step === 0} onClick={() => setStep(s => s - 1)}><ArrowRight size={16} /> הקודם</button><span>שלב {step + 1} מתוך 4</span>{step < 3 ? <button className="btn btn-secondary" onClick={() => setStep(s => s + 1)}>השלב הבא <ArrowLeft size={16} /></button> : <button className="btn btn-secondary" onClick={() => setPreview(true)}><Eye size={16} /> בדיקת התצוגה</button>}</div></section></div>{error && <div role="alert" className="form-error">{error}</div>}{game.status === 'pending' && <section className="panel review-panel"><h2>בדיקת המשחק</h2><p>עברו על תצוגת המשתתף לפני האישור. לאחר האישור ניתן להגדיר מהמשחק ניסוי ולפתוח אותו להשתתפות.</p><label className="field">הערות לבדיקה / לתיקון<textarea value={game.review_note} onChange={e => setGame(g => ({ ...g, review_note: e.target.value }))} /></label><div className="form-actions"><button className="btn btn-primary" disabled={busy} onClick={() => save('approved')}><Check size={17} /> אישור המשחק</button><button className="btn btn-secondary" disabled={busy || !game.review_note.trim()} onClick={() => save('draft')}>החזרה לתיקון</button></div></section>}<div className="editor-footer"><span>{busy ? 'שומר את המשחק…' : 'השינויים נשמרים בלחיצה על שמירה'}</span><div><button className="btn btn-secondary" disabled={busy} onClick={() => save('draft')}><Save size={16} /> שמירת טיוטה</button><button className="btn btn-primary" disabled={busy} onClick={() => save('pending')}>{busy ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} הגשה לבדיקה</button></div></div><GamePreview game={preview ? game : null} onClose={() => setPreview(false)} /></>;
+}

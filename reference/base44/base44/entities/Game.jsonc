@@ -1,0 +1,135 @@
+{
+  "name": "Game",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "pending",
+        "approved"
+      ],
+      "default": "draft"
+    },
+    "actions1": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 2,
+      "maxItems": 4
+    },
+    "actions2": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 2,
+      "maxItems": 4
+    },
+    "payoffs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "a1": {
+            "type": "integer"
+          },
+          "a2": {
+            "type": "integer"
+          },
+          "p1": {
+            "type": "number"
+          },
+          "p2": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "a1",
+          "a2",
+          "p1",
+          "p2"
+        ]
+      }
+    },
+    "conversion": {
+      "type": "number",
+      "minimum": 0.001,
+      "default": 0.1
+    },
+    "instructions": {
+      "type": "string"
+    },
+    "show_table": {
+      "type": "boolean",
+      "default": true
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "correct": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "options",
+          "correct"
+        ]
+      }
+    },
+    "review_note": {
+      "type": "string"
+    },
+    "is_example": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "title",
+    "actions1",
+    "actions2",
+    "conversion"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

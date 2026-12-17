@@ -1,0 +1,112 @@
+{
+  "name": "Participant",
+  "type": "object",
+  "properties": {
+    "experiment_id": {
+      "type": "string"
+    },
+    "experiment_title": {
+      "type": "string"
+    },
+    "identifier": {
+      "type": "string"
+    },
+    "identifier_label": {
+      "type": "string"
+    },
+    "window_index": {
+      "type": "integer",
+      "default": 0
+    },
+    "quiz_attempts": {
+      "type": "integer",
+      "default": 0
+    },
+    "quiz_passed": {
+      "type": "boolean",
+      "default": false
+    },
+    "quiz_results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "type": "integer"
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "entering",
+        "waiting",
+        "playing",
+        "done",
+        "excluded",
+        "dropped"
+      ],
+      "default": "entering"
+    },
+    "completed_interactions": {
+      "type": "integer",
+      "default": 0
+    },
+    "last_partner_id": {
+      "type": "string"
+    },
+    "last_interaction_id": {
+      "type": "string"
+    },
+    "payment_interaction_id": {
+      "type": "string"
+    },
+    "payment_amount": {
+      "type": "number",
+      "default": 0
+    },
+    "excluded_reason": {
+      "type": "string"
+    },
+    "last_seen_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "experiment_id",
+    "identifier"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

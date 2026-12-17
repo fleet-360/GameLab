@@ -1,0 +1,77 @@
+{
+  "name": "Event",
+  "type": "object",
+  "properties": {
+    "interaction_id": {
+      "type": "string"
+    },
+    "experiment_id": {
+      "type": "string"
+    },
+    "participant_id": {
+      "type": "string"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "initial_choice",
+        "change",
+        "keep",
+        "timeout",
+        "timeout_second_chance",
+        "timeout_excluded",
+        "disconnect",
+        "match",
+        "start",
+        "end",
+        "phase"
+      ]
+    },
+    "action_index": {
+      "type": "integer"
+    },
+    "is_timeout": {
+      "type": "boolean",
+      "default": false
+    },
+    "sequence": {
+      "type": "integer",
+      "default": 0
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "interaction_id",
+    "event_type",
+    "timestamp"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

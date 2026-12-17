@@ -1,0 +1,8 @@
+import React from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+const localValue = date => { const d = new Date(date); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+export const newWindow = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(10, 0, 0, 0); return { opens_at: localValue(d), closes_at: localValue(new Date(d.getTime() + 900000)) }; };
+export default function WindowsEditor({ windows, onChange }) {
+  const edit = (i, key, value) => onChange(windows.map((w, j) => i === j ? { ...w, [key]: value, ...(key === 'opens_at' && value ? { closes_at: localValue(new Date(new Date(value).getTime() + 900000)) } : {}) } : w));
+  return <section className="form-stack"><div className="section-heading"><h2>חלונות השתתפות</h2><p>עד שלושה חלונות הצטרפות. ברירת המחדל היא 15 דקות. השעות לפי אזור הזמן: {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p></div>{windows.map((w, i) => <div className="window-row" key={i}><span className="window-index">0{i + 1}</span><label className="field">פתיחת הצטרפות<input required type="datetime-local" dir="ltr" value={w.opens_at} onChange={e => edit(i, 'opens_at', e.target.value)} /></label><label className="field">סגירת הצטרפות<input required type="datetime-local" dir="ltr" value={w.closes_at} onChange={e => edit(i, 'closes_at', e.target.value)} /></label><button type="button" disabled={windows.length <= 1} className="icon-button" aria-label="מחיקת חלון" onClick={() => onChange(windows.filter((_, j) => j !== i))}><Trash2 size={17} /></button></div>)}<button type="button" className="text-link" disabled={windows.length >= 3} onClick={() => onChange([...windows, newWindow()])}><Plus size={16} /> הוספת חלון השתתפות</button></section>;
+}

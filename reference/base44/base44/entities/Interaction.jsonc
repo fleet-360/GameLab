@@ -1,0 +1,189 @@
+{
+  "name": "Interaction",
+  "type": "object",
+  "properties": {
+    "experiment_id": {
+      "type": "string"
+    },
+    "interaction_number": {
+      "type": "integer"
+    },
+    "is_test": {
+      "type": "boolean",
+      "default": false
+    },
+    "participant1_id": {
+      "type": "string"
+    },
+    "participant2_id": {
+      "type": "string"
+    },
+    "pair_id": {
+      "type": "string"
+    },
+    "signal_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "in_progress",
+        "completed",
+        "incomplete"
+      ],
+      "default": "in_progress"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "reactive",
+        "single"
+      ]
+    },
+    "decision_seconds": {
+      "type": "integer",
+      "minimum": 5
+    },
+    "learning_rounds": {
+      "type": "integer"
+    },
+    "conversion": {
+      "type": "number"
+    },
+    "game_snapshot": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "initial",
+        "turn",
+        "completed",
+        "cancelled"
+      ],
+      "default": "initial"
+    },
+    "second_chance": {
+      "type": "boolean",
+      "default": false
+    },
+    "first_mover": {
+      "type": "integer"
+    },
+    "initial_action1": {
+      "type": "integer"
+    },
+    "initial_action2": {
+      "type": "integer"
+    },
+    "current_action1": {
+      "type": "integer"
+    },
+    "current_action2": {
+      "type": "integer"
+    },
+    "current_turn": {
+      "type": "integer"
+    },
+    "turn_started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "owner_seen_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "turn_deadline": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "initial_start1": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "initial_start2": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "initial_chance1": {
+      "type": "integer",
+      "default": 1
+    },
+    "initial_chance2": {
+      "type": "integer",
+      "default": 1
+    },
+    "p1_last_seen": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "p2_last_seen": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "state_version": {
+      "type": "integer",
+      "default": 0
+    },
+    "event_seq": {
+      "type": "integer",
+      "default": 0
+    },
+    "final_action1": {
+      "type": "integer"
+    },
+    "final_action2": {
+      "type": "integer"
+    },
+    "final_payoff1": {
+      "type": "number"
+    },
+    "final_payoff2": {
+      "type": "number"
+    },
+    "change_count": {
+      "type": "integer",
+      "default": 0
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ended_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "experiment_id",
+    "interaction_number",
+    "participant1_id",
+    "participant2_id",
+    "pair_id",
+    "mode",
+    "started_at"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

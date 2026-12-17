@@ -1,0 +1,43 @@
+{
+  "name": "RateLimitEvent",
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "detail": {
+      "type": "string"
+    },
+    "participant_id": {
+      "type": "string"
+    },
+    "interaction_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "source"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
