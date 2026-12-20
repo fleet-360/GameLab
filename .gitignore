@@ -9,3 +9,24 @@ dist
 
 # Client material, kept out of the public repo
 docs/private/
+
+# Local PGlite database of pnpm dev, build caches and test output
+.pglite/
+.vite/
+coverage/
+playwright-report/
+blob-report/
+test-results/
+playwright/.cache/
+playwright/.auth/
+*.tsbuildinfo
+
+# CSV exports and database dumps hold participant data: never commit them, wherever they are
+# saved. The migrations are the only SQL files in the repo, and only files named the way the
+# runner reads them (0001_name.sql) are let back in, so a dump saved in db/migrations stays out.
+# A test fixture that must be a CSV gets its own ! exception below this block.
+*.csv
+*.dump
+*.sql
+*.sql.*
+!/db/migrations/[0-9][0-9][0-9][0-9]_*.sql

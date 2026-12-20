@@ -1,0 +1,32 @@
+{
+  // Server side, scripts and tests: Node 24, ES modules. Relative imports end in .js (NodeNext),
+  // which tsc, tsx, Vitest and Vercel's builder all resolve to the .ts source.
+  // The React app gets its own config when it is copied in; src/engine stays under this one.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": [
+    "api",
+    "server",
+    "src",
+    "scripts",
+    "tests",
+    "e2e",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ]
+}
