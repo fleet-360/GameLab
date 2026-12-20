@@ -1,6 +1,6 @@
 # Port map: Base44 to GameLab
 
-This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers.
+This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers. Q19 was revised at the start of stage 1.
 
 It was written in stage 0. Stage 0 also built the schema in `db/migrations` and its runner (`server/migrate.ts`), the database layer (`server/db`), the request pipeline (`server/http.ts`, `server/routes.ts`) and `/api/health`. The engine, the other routes and the frontend port do not exist yet, so their route, handler and file names below are the plan for stages 1 to 6.
 
@@ -10,7 +10,7 @@ It was written in stage 0. Stage 0 also built the schema in `db/migrations` and 
 - A bare `:line` means a line in the last full path before it in the same table cell or sentence. If the cell has no full path before it and the table's first column names a file, it means a line in that row's file.
 - New-app paths are relative to the repo root: `api/`, `server/`, `src/`, `db/migrations/`.
 - `base44/actors` in the reference is dead code from a version that never worked. It is not mapped.
-- Questions are numbered Q1, Q2, and so on, and other sections refer to them by number. Where the port's behaviour depends on a question, the text describes the proposal; every proposal was accepted (`docs/decisions.md`).
+- Questions are numbered Q1, Q2, and so on, and other sections refer to them by number. Where the port's behaviour depends on a question, the text describes the proposal; every proposal was accepted (`docs/decisions.md`), and where an answer was revised later, the text describes the revised answer.
 
 ## Contents
 
@@ -1735,6 +1735,18 @@ Port:
 - **Countdown.** It uses server time. During the player's own decision it shows their own deadline. While they wait, it shows the other player's deadline when the state has one, and no number otherwise (proposal).
 - **Header.** The header shows the participant's own interaction number and learning or test flag (rule 8). Today it shows the interaction's values (`src/components/lab/ParticipantGame.jsx:212`; `base44/shared/roundLogic.ts:505-506`), which matching computes from the lower of the two counts (`base44/shared/matchmaking.ts:78-79,92`).
 
+#### Rules 1 and 2: both players' points
+
+Today:
+
+- **Reveal and turns.** Once both have chosen, the panel shows both actions and the player's own points only, as 'הנקודות שלך' (`src/components/lab/ParticipantGame.jsx:218-222`). The other player's points are only in the payoff table below it (`src/components/lab/ParticipantGame.jsx:224`).
+- **Result.** The result screen shows both final actions and the player's own points only (`src/pages/JoinExperiment.jsx:123`).
+
+Port (Q19, revised at stage 1):
+
+- **Panel.** From the reveal on, the panel shows both players' current actions and both players' current points: at the reveal, on every turn screen, and on the result screen, in both modes.
+- **Table.** The payoff table stays as it is.
+
 #### Rule 7: partner dropped
 
 Today:
@@ -1875,14 +1887,14 @@ Each rule below lists the places where the reference behaves differently from th
 
 - **A simultaneous initial choice can be lost.** Both requests write against the same `state_version`. The loser's guarded update matches no row, and `transition` returns null (`base44/shared/roundLogic.ts:148-157`). `gameAction` then answers 200 with the reloaded state, in which `myAction` is still null. It writes no event and shows no error (`base44/functions/gameAction/entry.ts:90-97`), and the buttons simply come back (`src/components/lab/ParticipantGame.jsx:206-207`). The partner's first `gameState` call can cause the same loss, because the initial stamp is also a guarded write (`base44/functions/gameState/entry.ts:32-37`). So a choice made in time is dropped, and a player who does not click again times out (rule 6). Port: every action runs in one transaction that locks the interaction row, so both choices apply.
 - **Stale or repeated actions apply to the current turn.** An action does not say which decision it answers. `advance()` runs first in the same request (`base44/functions/gameAction/entry.ts:34`), and the action then applies to whatever turn is current (`base44/functions/gameAction/entry.ts:100-124`). A delayed request can decide a turn the player never saw, recorded with `seen_at` = now and `decision_ms` = 0 (`base44/functions/gameAction/entry.ts:104-105`). Rule 4 gives the concrete case. Port: turn actions carry the state version the client last saw, and a stale action gets 409 with the current state.
-- **Possible gap: the reveal shows only the player's own points.** After both choices, the panel shows both actions but only 'הנקודות שלך' (`src/components/lab/ParticipantGame.jsx:218-222`). The other player's points appear only in the payoff table (`src/components/lab/ParticipantGame.jsx:224`). Whether this meets "both actions and payoffs are shown" is Q19. Port: keeps the reference screen unless Q19 says otherwise.
+- **The reveal shows only the player's own points.** After both choices, the panel shows both actions but only 'הנקודות שלך' (`src/components/lab/ParticipantGame.jsx:218-222`). The other player's points appear only in the payoff table (`src/components/lab/ParticipantGame.jsx:224`). Spec sections 7 and 8 require both players' current points on screen, and the table alone does not meet that (Q19, revised at stage 1). Port: the reveal and every turn screen show both players' current actions and current points.
 
 What matches: the other player's choice stays hidden until both have chosen (`base44/shared/roundLogic.ts:483-486`, `base44/shared/roundLogic.ts:515-517`), and the browser cannot read `Interaction` or `Event` rows (`base44/entities/Interaction.jsonc:167-172`, `base44/entities/Event.jsonc:55-60`). The turn order (one end rule in `keepTurn`, and a change always passes the turn) and the recorded draw also match (`base44/shared/roundLogic.ts:305-340`, `base44/shared/roundLogic.ts:344-365`).
 
 ### Rule 2: One-shot mode
 
 - **The lost simultaneous choice from rule 1 happens here too.** One-shot mode is a single simultaneous choice, and the losing request gets 200 with no event (`base44/functions/gameAction/entry.ts:90-97`). A player who chose in time can end up with no choice on record. Port: the locked transaction applies both choices and writes the completion together with the second choice. The reference uses two separate writes (`base44/functions/gameAction/entry.ts:90`, `base44/functions/gameAction/entry.ts:93-96`).
-- **Possible gap: the result screen shows only the player's own points** (`src/pages/JoinExperiment.jsx:123`), as in rule 1. Port: Q19.
+- **The result screen shows only the player's own points** (`src/pages/JoinExperiment.jsx:123`), as in rule 1. Port: it shows both players' final actions and points (Q19, revised at stage 1).
 
 What matches: one-shot mode opens no turn phase and records no first mover (`base44/functions/gameAction/entry.ts:73-75`, `base44/shared/roundLogic.ts:256-270`, `base44/shared/roundLogic.ts:379-382`).
 
@@ -2027,7 +2039,7 @@ These break no numbered rule.
 
 ## Open questions
 
-All 24 questions were settled at the end of stage 0, each as proposed. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code.
+All 24 questions were settled at the end of stage 0, each as proposed. Q19 was revised at the start of stage 1. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2049,7 +2061,7 @@ All 24 questions were settled at the end of stage 0, each as proposed. `docs/dec
 | Q16 | Waiting countdown shows the other player's time? | 13 | Yes |
 | Q17 | Lobby notice for the remaining player? | 7 | Yes |
 | Q18 | Preview's first-failure message in the join flow? | 10 | Yes |
-| Q19 | Reveal keeps showing only the player's own points? | 1, 2 | Yes |
+| Q19 | Reveal keeps showing only the player's own points? | 1, 2 | Yes at stage 0; revised at stage 1 to no: both players' points from the reveal to the result |
 | Q20 | Drop both players when both are silent? | 7 | Yes |
 | Q21 | Result screen moves to the lobby by itself? | 7, 8, 9 | Yes, after 10 s |
 | Q22 | Limit failed admin logins? | 15 | Yes, 10 per address per 15 min |
@@ -2211,8 +2223,9 @@ Should the real join flow show the preview's message 'לפחות תשובה אח
 Should the reveal keep showing only the player's own points, as the reference does?
 - Reference: after both initial choices, the panel shows both actions and 'הנקודות שלך' only (`src/components/lab/ParticipantGame.jsx:218-222`), and the result screen does the same (`src/pages/JoinExperiment.jsx:123`). The other player's points can be read in the payoff table, which the game screen always shows (`src/components/lab/ParticipantGame.jsx:224`). The responses already carry `otherPayoff` and both final payoffs (`base44/shared/roundLogic.ts:516-521`).
 - Rules: 1 ("both actions and payoffs are shown") and 2.
-- Proposal: yes. The table already shows both players' points.
+- Proposal at stage 0: yes. The table already shows both players' points.
 - If no: the panel and the result screen add a row for the other player's points. The state response already holds the value.
+- Revised at the start of stage 1: no. Spec sections 7 and 8 require both players' current points on screen at all times, and a reveal that shows both actions and both players' current payoffs; the payoff table alone does not meet that. The reveal, every turn screen and the result screen show both players' current actions and current points, in both modes, and the payoff table stays. The per-player view in `src/engine/view.ts` carries both from the reveal on (see "#### Rules 1 and 2: both players' points").
 
 ### Q20: Both players silent
 
