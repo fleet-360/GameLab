@@ -2,5 +2,8 @@
 export * from './constants.js';
 export { formatHundredths, paymentAmount, paymentHundredths } from './decimal.js';
 export * from './game.js';
+export * from './interaction.js';
+export * from './matching.js';
+export { type InteractionState, MUTABLE_COLUMNS, otherRole, TIMEOUT_EVENTS } from './state.js';
 export type * from './types.js';
 export * from './validation.js';
