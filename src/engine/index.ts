@@ -7,3 +7,4 @@ export * from './matching.js';
 export { type InteractionState, MUTABLE_COLUMNS, otherRole, TIMEOUT_EVENTS } from './state.js';
 export type * from './types.js';
 export * from './validation.js';
+export * from './view.js';
