@@ -466,7 +466,7 @@ The reference builder is buildSummaryCsv (`base44/shared/gameLogic.ts:91-125`), 
 | final_payoff2 | `interactions.final_payoff2` | `it.final_payoff2`, 0 if missing (`base44/shared/gameLogic.ts:119`) | as final_payoff1 |
 | change_count | `interactions.change_count` | `it.change_count`, 0 if missing (`base44/shared/gameLogic.ts:120`) | none |
 | started_at | `interactions.started_at` | `it.started_at`, empty if missing (`base44/shared/gameLogic.ts:120`) | database clock |
-| ended_at | `interactions.ended_at` | `it.ended_at`, empty if missing (`base44/shared/gameLogic.ts:120`) | set exactly when the interaction is no longer in progress (`interactions_ended_at`). For an ending applied lazily the reference stored the detection time (`base44/shared/roundLogic.ts:241`, `:267`, `:427`). The port stores the moment the ending condition was met: the second deadline that passed (`missed_both_chances`), 45 s after the unseen decision opened (`turn_not_seen`), or 40 s after the later of its seen stamp and the player's last heartbeat (`no_heartbeat`). That is the `occurred_at` of the event that ended it; the other player's events can carry a later one (Q20, Q27). `events.recorded_at` keeps the detection time |
+| ended_at | `interactions.ended_at` | `it.ended_at`, empty if missing (`base44/shared/gameLogic.ts:120`) | set exactly when the interaction is no longer in progress (`interactions_ended_at`). For an ending applied lazily the reference stored the detection time (`base44/shared/roundLogic.ts:241`, `:267`, `:427`). The port stores the moment the ending condition was met. For a completed interaction, that is the time of its last keep or choice, or the turn deadline when a timeout ends it (T11). For an incomplete one, it is the second deadline that passed (`missed_both_chances`), 45 s after the unseen decision opened (`turn_not_seen`), or 40 s after the later of its seen stamp and the player's last heartbeat (`no_heartbeat`). That is the `occurred_at` of the event that ended it; the other player's events can carry a later one (Q20, Q27). `events.recorded_at` keeps the detection time |
 | end_reason | `interactions.end_reason` | derived from the last disconnect or timeout_excluded event (`base44/shared/gameLogic.ts:82-89`, `:121`) | stored, not derived; only no_heartbeat, turn_not_seen or missed_both_chances |
 | participant1_interaction_number | `interactions.participant1_interaction_number` | none | new: participant 1's own number (rule 8) |
 | participant1_is_test | `interactions.participant1_is_test` | none | new: participant 1's own test flag |
@@ -976,7 +976,7 @@ Port:
   - the participant's view, from `src/engine/view.ts`: whose turn it is and the deadline to count down (rule 13); while the player waits, the other player's deadline (Q16)
   - its `version`
   - `serverNow`, for the countdown (rule 13)
-- A cancelled interaction's view carries its end reason (`endReason`). The view cannot tell which player left, because the interaction row is the same for both, so the response also carries the caller's own `status` and reason from `participants`. The partner then sees the message rule 7 requires (text: Q17), and a player who was dropped or excluded gets the excluded screen.
+- A cancelled interaction's view carries its end reason (`endReason`). The view cannot tell which player left, because the interaction row is the same for both, so the response, like every action response, also carries the caller's own `status` and reason from `participants`. The partner then sees the message rule 7 requires (text: Q17), and a player who was dropped or excluded gets the excluded screen.
 - For an interaction that has already ended, the route returns its final view and writes nothing, not even the heartbeat (see "Interaction state machine").
 
 #### gameAction
@@ -1002,21 +1002,22 @@ Caller: `src/components/lab/ParticipantGame.jsx:163`.
 
 | Sub-action | Route and body | Handler |
 |---|---|---|
-| Initial choice | `POST /api/participant/action {kind: 'initial', actionIndex}` | `gameAction` |
+| Initial choice | `POST /api/participant/action {kind: 'initial', actionIndex, chance}` | `gameAction` |
 | Change | `POST /api/participant/action {kind: 'change', actionIndex, version}` | `gameAction` |
 | Keep | `POST /api/participant/action {kind: 'keep', version}` | `gameAction` |
 
 Port:
 - Auth: the token. The interaction is the participant's current one.
-- Atomicity: one `changeInteraction` call does four things in order: apply due transitions, write the heartbeat, apply the action, stamp seen for the caller's next decision. It returns the new state.
+- Atomicity: one `changeInteraction` call does four things in order: apply due transitions, write the heartbeat, apply the action, stamp seen for the caller's next decision. It returns the new state with the caller's own participant `status` and reason, as the state route does, because an action can be the first call to find the caller excluded or dropped.
 - Every action on a live interaction is a heartbeat (rule 7). An action that finds the interaction already ended gets 409 and writes nothing, not even the heartbeat, like the state route (Q21).
 - `kind` is explicit, so a missing action is never treated as a keep. The client sends `keep` for a click on the current action (see "## Frontend: routes, screens and packages"), because the ported screen shows that action as a button (`src/components/lab/ParticipantGame.jsx:232-238`). A `change` naming the current action is still treated as a keep, as today (`base44/functions/gameAction/entry.ts:107`).
 - Status codes:
-  - 400: a bad body or action index.
+  - 400: a bad body or action index, including an initial choice whose `chance` is missing or other than 1 or 2. The server never fills in a missing `chance` from the row, which would let a click made on the first chance count as the second chance's choice.
   - 409, with the current state, when:
     - the initial choice was already made (rule 4; no event is written);
     - it is not the caller's turn;
     - `version` is stale;
+    - the chance an initial choice answers is no longer open (`stale_chance`);
     - the decision has not been shown to the caller yet;
     - the interaction has ended.
 - A late action is not applied: the timeout is applied first (Q11).
@@ -1204,7 +1205,7 @@ Stage 1 ported the game rules to `src/engine`, imported through `src/engine/inde
 - It never holds the other player's initial choice before both have chosen (rule 1). From the reveal on, it holds both current actions and `points.mine` and `points.other`, each player's current points, which become the final points at the end (Q19).
 - It holds whose turn it is, the viewer's pending decision with its deadline, the `countdown` (Q16), `serverNow` for the countdown (rule 13), `version`, `endReason` for the remaining player's notice (Q17), and the viewer's own interaction number and test flag (rule 8).
 - `actions.mine` and `actions.other` are the two lists of labels. `payoffTable` is the table from the viewer's side, or null when the game hides it (`show_table`).
-- It holds no participant id, and nothing says which player left: the interaction row is the same for both, so the state response adds the caller's own participant status (see "gameState").
+- It holds no participant id, and nothing says which player left: the interaction row is the same for both, so every state and action response adds the caller's own participant status (see "gameState" and "gameAction").
 - `version` goes up with every transition and seen stamp, so before the reveal it can tell a client that the other player has seen the decision or chosen, never which action. Rule 1 hides only the choice.
 
 #### Differences from the reference
@@ -1217,7 +1218,7 @@ Every place where the engine behaves differently from `base44/shared`, from the 
 | A second chance starts when someone notices the expiry (`base44/shared/roundLogic.ts:406`) | It opens at the missed deadline, and its clock starts when a response shows it | Rules 3 and 6 |
 | Staleness is checked only after a deadline: 45 s in the initial phase, 40 s in turns (`base44/shared/roundLogic.ts:397`, `:458-462`) | 40 s without a heartbeat while a seen decision is pending, in both phases, deadline or not | Rule 7, Q2 |
 | One transition per call (`base44/shared/roundLogic.ts:369-480`) | Every limit passed by `now`, earliest first | "Time and version" |
-| Timeout events already carry the deadline (`base44/shared/roundLogic.ts:411`, `:438`, `:468`), but `disconnect`, the `phase` or `end` event after a turn timeout, the start of a second chance and `ended_at` carry the time of detection (`base44/shared/roundLogic.ts:247`, `:321`, `:270`, `:406`, `:241`, `:267`, `:427`) | All of them carry the moment the limit passed; `recorded_at` keeps the time of detection | Decided without asking |
+| Timeout events already carry the deadline (`base44/shared/roundLogic.ts:411`, `:438`, `:468`), but `disconnect`, the `phase` or `end` event after a turn timeout, the start of the next turn or of a second chance, and `ended_at` carry the time of detection (`base44/shared/roundLogic.ts:247`, `:321`, `:270`, `:318`, `:406`, `:241`, `:267`, `:427`) | All of them carry the moment the limit passed; `recorded_at` keeps the time of detection | Decided without asking |
 | Two silent players: role 1 is dropped and the other returned (`base44/shared/roundLogic.ts:397-398`) | The other player's limits that passed by `now` apply as they would have in play, each with its own event and outcome; `end_reason` comes from the limit that ended the interaction | Q20, Q27 |
 | Two expiries found at once: only the exclusion is recorded (`base44/shared/roundLogic.ts:400`, `:419-449`) | Both get their event; the other player's first deadline is recorded as `timeout_second_chance` and opens nothing | Rule 6, Q27 |
 | Limits pass once exceeded (`base44/shared/roundLogic.ts:393`, `:455`, `:459`) | The same for every limit, to the millisecond: an action at exactly its deadline counts | Q11, Q25 |
@@ -1724,7 +1725,7 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 | `src/pages/JoinExperiment.jsx:84` | `functions.invoke('submitQuiz')` | `participant.submitQuiz(answers)` | `POST /api/participant/quiz` |
 | `src/components/lab/ParticipantLobby.jsx:17` | `functions.invoke('lobbyJoin')`: heartbeat and matching | `participant.lobby()` | `POST /api/participant/lobby` |
 | `src/components/lab/ParticipantGame.jsx:76` | `functions.invoke('gameState')` | `participant.state()` | `POST /api/participant/state` |
-| `src/components/lab/ParticipantGame.jsx:163` | `functions.invoke('gameAction')` with `{action}` or `{keep: true}` (`:237,241`) | `participant.action(body)`, with the body for its kind: `{kind: 'initial', actionIndex}`, `{kind: 'change', actionIndex, version}` or `{kind: 'keep', version}` | `POST /api/participant/action` |
+| `src/components/lab/ParticipantGame.jsx:163` | `functions.invoke('gameAction')` with `{action}` or `{keep: true}` (`:237,241`) | `participant.action(body)`, with the body for its kind: `{kind: 'initial', actionIndex, chance}`, `{kind: 'change', actionIndex, version}` or `{kind: 'keep', version}` | `POST /api/participant/action` |
 | `src/components/lab/ParticipantGame.jsx:38` | `functions.invoke('reportLoad')` in the wrapper `reportRateLimit` (`:34-39`), at most once a minute (`:33-37`), after a 429 (`:87,129,172`) | removed | none |
 | `src/components/lab/ParticipantGame.jsx:112` | `entities.RoundSignal.get(signalId)` | removed; the state poll replaces it | none |
 | `src/components/lab/ParticipantGame.jsx:137-140,146` | `entities.RoundSignal.subscribe` (realtime) and its unsubscribe | removed | none |
@@ -1771,7 +1772,7 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 - **Errors.** A non-2xx response throws `ApiError {status, message, body}`, where `message` is `body.error` or 'שגיאת שרת' (the fallback in `src/lib/labAdmin.js:14`). Screens show `e.message`. They stop reading `e.response?.data?.error`, as they do today in `src/pages/JoinExperiment.jsx:76`, `src/pages/AdminLogin.jsx:20`, `src/pages/ExperimentStatus.jsx:40`, `src/components/lab/ParticipantLobby.jsx:37`, `src/components/lab/ParticipantGame.jsx:89,174` and `src/lib/labAdmin.js:14`.
 - **Admin 401.** On any admin call except `login`, clear `['adminSession']` and go to `/admin-login`. On `login`, a 401 means a wrong password and shows 'סיסמה שגויה' (`src/pages/AdminLogin.jsx:19`).
 - **Participant 401.** Delete the stored token and reload the public info, which picks the screen.
-- **409 on `action`.** The body carries the current state (rule 4, or a stale version). The game screen applies that state, unlocks the buttons and shows no error. Today the 409 bodies already carry the state (`base44/functions/gameAction/entry.ts:56-59,102`), but the screen only shows the error (`src/components/lab/ParticipantGame.jsx:168-175`).
+- **409 on `action`.** The body carries the current state and the caller's own participant status (rule 4, a stale version or a stale chance). The game screen applies that state, unlocks the buttons and shows no error. Today the 409 bodies already carry the state (`base44/functions/gameAction/entry.ts:56-59,102`), but the screen only shows the error (`src/components/lab/ParticipantGame.jsx:168-175`).
 - **Correct answers.** Admin game responses include `correct_index`, because the editor (`src/components/lab/QuestionsEditor.jsx:5`) and the preview grading (`src/components/lab/QuizPreview.jsx:4`) need it. Participant responses never include it (rule 10). Rule 10's "never leave the server" is read as a rule about participant responses, as the comment at `db/migrations/0001_games.sql:89-90` and the conventions in `CLAUDE.md` now say (see "Decided without asking" in "## Open questions").
 - **Shared types.** Request and response types live in `src` beside the client. `server/` may import them; `src/` never imports `server/`.
 - **Method names** are a proposal. The routes are fixed in "## Server: functions and shared logic".
@@ -2024,7 +2025,7 @@ What matches: the turn clock starts with the first response that shows the turn,
 
 - **A concurrent duplicate gets 200, not 409.** Both requests read no stored choice. The loser's write fails, and it answers 200 with the reloaded state (`base44/functions/gameAction/entry.ts:90-97`). No event is written, but the status code is wrong. Port: the second request waits for the row lock, sees the stored choice and gets 409.
 - **Validation runs before the 409 check.** A repeat sent with `keep` or a bad index gets 400 (`base44/functions/gameAction/entry.ts:43-49`). Port: any repeated initial choice gets 409.
-- **After the turn phase opens, a repeated initial click becomes a turn decision.** The server handles the request as a turn action (`base44/functions/gameAction/entry.ts:100-124`). If the clicker holds the turn, the same index is recorded as `keep` and any other index as `change`. Only the client lock prevents this (`src/components/lab/ParticipantGame.jsx:158-160`). The second attempt then writes an event and decides a turn with a click that was not meant for it, which breaks rules 1 and 4. Port: each action names its kind (`POST /api/participant/action` with `{kind: 'initial', actionIndex}`, `{kind: 'change', actionIndex, version}` or `{kind: 'keep', version}`), and a repeated `initial` gets 409 and writes nothing.
+- **After the turn phase opens, a repeated initial click becomes a turn decision.** The server handles the request as a turn action (`base44/functions/gameAction/entry.ts:100-124`). If the clicker holds the turn, the same index is recorded as `keep` and any other index as `change`. Only the client lock prevents this (`src/components/lab/ParticipantGame.jsx:158-160`). The second attempt then writes an event and decides a turn with a click that was not meant for it, which breaks rules 1 and 4. Port: each action names its kind (`POST /api/participant/action` with `{kind: 'initial', actionIndex, chance}`, `{kind: 'change', actionIndex, version}` or `{kind: 'keep', version}`), and a repeated `initial` gets 409 and writes nothing.
 - **The first attempt itself can vanish** (rule 1). Port: see rule 1.
 
 What matches: a second attempt after the choice is stored gets 409 and writes no event (`base44/functions/gameAction/entry.ts:53-60`).
@@ -2416,7 +2417,7 @@ When one player's limit ends the interaction, which of the other player's passed
   So the outcome depends on when the ending is applied; a player who is still polling applies it within seconds, before their own limits pass.
 - This is how the engine reads Q20's "silent": a player whose own limit has passed, as play would have applied it. A first deadline that comes before the 40 s silence limit replaces that limit with the second chance's 45 s. With a 60 s decision time, a player who last polled at 30 s counts as silent from 105 s, not from 70 s. When this question is settled, the Q20 row in `docs/decisions.md` gets a pointer to it.
 - If no, either:
-  - count only limits that passed by the moment the interaction ended (`ended_at`), so the other player is returned to the pool unless their own limit had passed by then; or
+  - apply none of the other player's limits. Counting only those that passed by `ended_at` comes to the same thing: the ending is always the earliest limit, so none of theirs has passed by then. The other player then always returns to the pool, which reverses Q20; or
   - judge silence by the heartbeat alone: a player with no heartbeat for 40 s by `now` is dropped as `no_heartbeat`, even when their first deadline came first.
 
 ### Q28: Ranges for payoffs and conversion rates
@@ -2466,7 +2467,7 @@ These points were settled without a question. Say so if any should change.
 - Reactive mode has no cap on the number of changes. Changes can alternate without limit until a player keeps in reply to a change, as in the reference (`base44/shared/roundLogic.ts:305-340`).
 - A game's conversion is only the default for a new experiment (`src/components/lab/ExperimentForm.jsx:13`, `src/components/lab/ExperimentSettings.jsx:5`), and payment always uses the experiment's value (rule 11).
 - Admin game routes return the correct answers, because the game editor and its preview need them. No participant route returns them, and no participant response reveals per-question results (rule 10).
-- Handlers write the transaction's `now` into every time column they set, except for a change driven by the clock (a deadline, or a dropout limit). That change takes effect at the moment its condition was met, whichever request or sweep applies it: its events' `occurred_at`, `interactions.ended_at` and the next decision's `pN_opened_at` get that moment, and `events.recorded_at` keeps the detection time. The reference stamped the detection time (`base44/shared/roundLogic.ts:241`, `:267`, `:427`).
+- Handlers write the transaction's `now` into every time column they set, except for a change driven by the clock (a deadline, or a dropout limit). That change takes effect at the moment its condition was met, whichever request or sweep applies it: its events' `occurred_at`, `interactions.ended_at` and the next decision's `pN_opened_at` get that moment, and `events.recorded_at` keeps the detection time. The reference stamped `ended_at`, the `disconnect`, `phase` and `end` events and the next decision's start with the detection time (`base44/shared/roundLogic.ts:241`, `:247`, `:267`, `:270`, `:318`, `:321`, `:406`, `:427`); its timeout events already carried the deadline (`:411`, `:438`, `:468`).
 - A participant returned to the pool has an empty heartbeat until their next lobby or session call, as in the reference, so rule 9's 5 minutes of silence count from the end of their last interaction. The reference fell back to the record's own dates (`base44/functions/closeStaleInteractions/entry.ts:35-40`).
 - Heartbeats never change `interactions.version`, so a heartbeat never makes a pending click stale.
 - Who writes the heartbeat: the session and quiz routes for an entering participant, the session also for a waiting or playing one, the lobby for a waiting caller, and the state and action routes while the interaction is live. Nothing writes one for a done, excluded or dropped participant (see "Heartbeats" in "## Server: functions and shared logic").
