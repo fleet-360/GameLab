@@ -976,7 +976,7 @@ Port:
   - the participant's view, from `src/engine/view.ts`: whose turn it is and the deadline to count down (rule 13); while the player waits, the other player's deadline (Q16)
   - its `version`
   - `serverNow`, for the countdown (rule 13)
-- A cancelled interaction's view carries its end reason and whether the caller was the one who left. This lets the partner see the message rule 7 requires (text: Q17).
+- A cancelled interaction's view carries its end reason (`endReason`). The view cannot tell which player left, because the interaction row is the same for both, so the response also carries the caller's own `status` and reason from `participants`. The partner then sees the message rule 7 requires (text: Q17), and a player who was dropped or excluded gets the excluded screen.
 - For an interaction that has already ended, the route returns its final view and writes nothing, not even the heartbeat (see "Interaction state machine").
 
 #### gameAction
@@ -1204,7 +1204,8 @@ Stage 1 ported the game rules to `src/engine`, imported through `src/engine/inde
 - It never holds the other player's initial choice before both have chosen (rule 1). From the reveal on, it holds both current actions and `points.mine` and `points.other`, each player's current points, which become the final points at the end (Q19).
 - It holds whose turn it is, the viewer's pending decision with its deadline, the `countdown` (Q16), `serverNow` for the countdown (rule 13), `version`, `endReason` for the remaining player's notice (Q17), and the viewer's own interaction number and test flag (rule 8).
 - `actions.mine` and `actions.other` are the two lists of labels. `payoffTable` is the table from the viewer's side, or null when the game hides it (`show_table`).
-- It holds no participant id.
+- It holds no participant id, and nothing says which player left: the interaction row is the same for both, so the state response adds the caller's own participant status (see "gameState").
+- `version` goes up with every transition and seen stamp, so before the reveal it can tell a client that the other player has seen the decision or chosen, never which action. Rule 1 hides only the choice.
 
 #### Differences from the reference
 
@@ -1216,7 +1217,7 @@ Every place where the engine behaves differently from `base44/shared`, from the 
 | A second chance starts when someone notices the expiry (`base44/shared/roundLogic.ts:406`) | It opens at the missed deadline, and its clock starts when a response shows it | Rules 3 and 6 |
 | Staleness is checked only after a deadline: 45 s in the initial phase, 40 s in turns (`base44/shared/roundLogic.ts:397`, `:458-462`) | 40 s without a heartbeat while a seen decision is pending, in both phases, deadline or not | Rule 7, Q2 |
 | One transition per call (`base44/shared/roundLogic.ts:369-480`) | Every limit passed by `now`, earliest first | "Time and version" |
-| Clock-driven events and `ended_at` carry the time of detection (`base44/shared/roundLogic.ts:241`, `:267`, `:427`) | The moment the limit passed; `recorded_at` keeps the time of detection | Decided without asking |
+| Timeout events already carry the deadline (`base44/shared/roundLogic.ts:411`, `:438`, `:468`), but `disconnect`, the `phase` or `end` event after a turn timeout, the start of a second chance and `ended_at` carry the time of detection (`base44/shared/roundLogic.ts:247`, `:321`, `:270`, `:406`, `:241`, `:267`, `:427`) | All of them carry the moment the limit passed; `recorded_at` keeps the time of detection | Decided without asking |
 | Two silent players: role 1 is dropped and the other returned (`base44/shared/roundLogic.ts:397-398`) | The other player's limits that passed by `now` apply as they would have in play, each with its own event and outcome; `end_reason` comes from the limit that ended the interaction | Q20, Q27 |
 | Two expiries found at once: only the exclusion is recorded (`base44/shared/roundLogic.ts:400`, `:419-449`) | Both get their event; the other player's first deadline is recorded as `timeout_second_chance` and opens nothing | Rule 6, Q27 |
 | Limits pass once exceeded (`base44/shared/roundLogic.ts:393`, `:455`, `:459`) | The same for every limit, to the millisecond: an action at exactly its deadline counts | Q11, Q25 |
@@ -1224,13 +1225,15 @@ Every place where the engine behaves differently from `base44/shared`, from the 
 | A click on a decision no response has shown is accepted, with `seen_at` = now and `decision_ms` = 0 (`base44/functions/gameAction/entry.ts:104-105`) | Refused with 409 `not_seen` | Rule 3 |
 | A turn action applies to whatever turn is current (`base44/functions/gameAction/entry.ts:100-124`) | It carries `version`; a stale one gets 409 `stale_version` | "Stale-action protection" |
 | An initial choice applies to whichever chance is open, so after the deadline a click made on the first chance becomes the second chance's choice (`base44/functions/gameAction/entry.ts:34`, `:62`) | It carries `chance`; a click for a chance that is no longer open gets 409 `stale_chance` | "Stale-action protection" |
-| A repeated initial choice gets 400 when its body is invalid, and after the reveal it becomes a turn action (`base44/functions/gameAction/entry.ts:43-60`, `:100-124`) | 409 `initial_already_chosen` in any phase, whatever it sends | Rule 4 |
+| A repeated initial choice gets 400 when its body is invalid, and after the reveal it becomes a turn action (`base44/functions/gameAction/entry.ts:43-60`, `:100-124`) | 409 `initial_already_chosen` in any live phase, whatever it sends | Rule 4 |
+| A keep in the initial phase gets 400 (`base44/functions/gameAction/entry.ts:43-44`) | 409 `not_your_turn`, as does a `change` | 400 only for a malformed action |
+| An action on an ended interaction gets 200 with the state (`base44/functions/gameAction/entry.ts:35`) | 409 `ended`, with the final state | The reply says the click was not applied |
 | `seen_at`, `decision_ms` and `detected_at` go in the metadata (`base44/functions/gameAction/entry.ts:83`, `:105`; `base44/shared/roundLogic.ts:412`, `:439`, `:469-473`) | The columns `seen_at`, `decision_ms` and `recorded_at` | The schema |
 | `timeout_second_chance` records `chance: 2`, the new chance (`base44/shared/roundLogic.ts:412`) | `chance: 1`, the chance that ran out, as `timeout_excluded` records 2; `initial_choice` records the chance it was made on | One meaning per key |
 | The reveal's `phase` event carries `first_mover` and `draw` (`base44/shared/roundLogic.ts:364`) | Also `current_turn`, like every other `phase` event | One meaning per key |
-| Decision events carry no `phase` (`base44/functions/gameAction/entry.ts:83`, `:105`, `:120`) | `phase` on every event except `start` and `end` | Events read on their own |
+| `initial_choice`, `keep` and `change` carry no `phase` (`base44/functions/gameAction/entry.ts:83`, `:105`, `:120`); the timeout events do (`base44/shared/roundLogic.ts:412`, `:439`, `:470`) | `phase` on every event except `start` and `end` | Events read on their own |
 | `disconnect` records `reason`, `dropout` by default, and `detected_at` (`base44/shared/roundLogic.ts:248`) | `phase`, and `reason`: `turn_not_seen` or `no_heartbeat` | Rule 7 |
-| The seen stamp leaves `state_version` alone (`base44/shared/roundLogic.ts:188-204`) | It raises `version`, like every transition | "Time and version" |
+| The turn's seen stamp leaves `state_version` alone (`base44/shared/roundLogic.ts:188-204`); the initial one raises it (`base44/functions/gameState/entry.ts:32-37`) | Both raise `version`, like every transition | "Time and version" |
 | A missing payoff cell pays 0 (`base44/shared/gameLogic.ts:13-17`) | It throws: validation requires every cell before approval | Rule 11 |
 | `decision_ms` is now minus `seen_at` (`base44/functions/gameAction/entry.ts:105`) | The same, but never below 0 | A clock that steps back |
 | The match sets the first deadline and both heartbeats (`base44/shared/matchmaking.ts:110-112`) | Both decisions open at the match, unseen, with no deadline and no heartbeat | Rule 3, Q1 |
@@ -2428,8 +2431,8 @@ What values can a payoff cell and a conversion rate take?
 How should the editor's maximum payouts treat negative payoffs?
 - Reference: the highest p1, the highest p2 and the highest p1 + p2 in one row, times the conversion rate, whatever their sign (`src/components/lab/PayoffTable.jsx:6`).
 - Rule: 11, with Q13.
-- Proposal: count a negative payoff as 0, since no payment is below 0 (Q13). A player's maximum is max(0, their highest points) times the conversion rate. The pair maximum is the highest max(0, p1) + max(0, p2) in one row, times the conversion rate. For a game without negative payoffs, this is exactly the reference's figure. In the 3x4 test game, the reference's pair maximum is 18 points (20 and −2), while one row pays the pair 23 points (23 and −32, paid as 23 and 0).
-- If no: the reference's figures, which can be lower than what is actually paid, or negative.
+- Proposal: count a negative payoff as 0, since no payment is below 0 (Q13). A player's maximum is max(0, their highest points) times the conversion rate. The pair maximum is the highest max(0, p1) + max(0, p2) in one row, times the conversion rate. For a game without negative payoffs, this is exactly the reference's figure. Each figure is rounded once to agorot (Q31), so the pair maximum can differ by 0.01 from that row's two payments added together, which are rounded separately: 1.15 points each at 0.1 shekel per point shows 0.23, while the row pays 0.12 + 0.12. In the 3x4 test game, the reference's pair maximum is 18 points (20 and −2), while one row pays the pair 23 points (23 and −32, paid as 23 and 0).
+- If no: the reference's figures, which can be negative, or lower than what one row actually pays by more than rounding.
 
 ### Q30: Matching when only the last partner is live
 
@@ -2474,4 +2477,4 @@ These points were settled without a question. Say so if any should change.
 - Secrets are split: `ADMIN_SESSION_SECRET` signs admin sessions and `PARTICIPANT_TOKEN_SECRET` signs participant tokens, so rotating one never touches the other. Each secret needs at least 32 characters and `ADMIN_PASSWORD` at least 16. A missing or short value makes the route answer 500; nothing falls back to a default.
 - Admin sessions are rows in `admin_sessions`, so logout ends the session on the server too.
 - CSV details: CRLF after every row; `final_payoff1` and `final_payoff2` print empty for interactions that did not complete, and `payment_amount` prints empty until the draw (the reference printed 0 for both); `participant1_is_test` and `participant2_is_test` print `test` or `learning`, like `is_test`; file names stay `<experiment title>_<file>.csv`; a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe.
-- Stage 1: the engine choices in [Differences from the reference](#differences-from-the-reference) that cite no rule or question: the event metadata keys, the order of the payoff-table rows, the `not_seen` refusal, and the error for a missing payoff cell.
+- Stage 1: the engine choices in [Differences from the reference](#differences-from-the-reference) whose Why cites no rule, question, section or the schema: the event metadata keys (`chance`, `current_turn` and `phase`), `decision_ms` never below 0, the role draw placing the caller, skipping a candidate who has played every interaction, the order of the payoff-table rows, field-level validation errors, and 409 instead of 400 for a keep in the initial phase and instead of 200 for an action on an ended interaction.

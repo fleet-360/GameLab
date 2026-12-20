@@ -10,7 +10,7 @@ function view(play: Play, role: Role, ms: number, game: ViewGame = PD): ReturnTy
 }
 
 describe('before both have chosen (rule 1)', () => {
-  it('never shows the other player\'s choice, or whether they have chosen', () => {
+  it('never shows the other player\'s action or points; only the version moves when they choose', () => {
     const play = new Play();
     play.poll(1, 0);
     play.poll(2, 0);

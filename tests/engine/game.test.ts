@@ -97,8 +97,14 @@ describe('maximum payouts', () => {
     expect(maxPayout(losing, 1)).toEqual({ player1: '0.00', player2: '0.00', pair: '0.00' });
   });
 
-  it('rounds like a payment', () => {
+  it('rounds each amount once, like a payment', () => {
     expect(maxPayout(PD, '0.333333')).toEqual({ player1: '1.67', player2: '1.67', pair: '2.00' });
+  });
+
+  it('rounds a row\'s total once, so the pair figure can differ by an agora from its two payments (Q29, Q31)', () => {
+    const even: GameRules = { ...PD, payoffs: PD.payoffs.map((row) => ({ ...row, p1: 1.15, p2: 1.15 })) };
+    expect(maxPayout(even, '0.1')).toEqual({ player1: '0.12', player2: '0.12', pair: '0.23' });
+    expect(paymentAmount('1.15', '0.1')).toBe('0.12'); // each player is paid 0.12: 0.24 for the pair
   });
 });
 

@@ -59,7 +59,10 @@ export function payoffTable(game: GameRules, role: Role): PayoffTableRow[] {
 export interface MaxPayout {
   player1: string;
   player2: string;
-  /** The highest total the two players can be paid for one action pair. */
+  /**
+   * The highest max(0, p1) + max(0, p2) of one row × conversion, rounded once to agorot. It can
+   * differ by 0.01 from that row's two payments added together, which are rounded separately.
+   */
   pair: string;
 }
 
@@ -69,7 +72,7 @@ export interface MaxPayout {
  * (src/components/lab/PayoffTable.jsx:6), not the sum of the two players' maxima. A payment is
  * never negative (Q13), so a negative payoff counts as 0, in a player's maximum and in a row's
  * sum alike (Q29); for games without negative payoffs this is exactly the reference's figure.
- * Amounts round like payments (rule 11, Q31).
+ * Each amount is rounded once to agorot, as a payment is (rule 11, Q31).
  */
 export function maxPayout(game: GameRules, conversion: string | number): MaxPayout {
   const paid = (points: number): string => (points > 0 ? String(points) : '0');
