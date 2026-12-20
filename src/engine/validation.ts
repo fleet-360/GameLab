@@ -2,13 +2,16 @@
  * Game validation for the editor and the server, with one error per field. Ported from the
  * reference's gameError (src/components/lab/gameHelpers.js:6-14), which stops at the first problem
  * and returns one sentence. Adds the checks the schema leaves to the engine (one payoff cell per
- * action pair, numeric payoffs: db/migrations/0001_games.sql), Q10 and the ranges of Q28.
+ * action pair, numeric payoffs: db/migrations/0001_games.sql), the limits the reference editor
+ * enforced only in the browser (2-4 actions, 2-6 answers, 20 questions), Q10 and the ranges of Q28.
  */
 import {
   CONVERSION_DECIMALS,
   MAX_ACTIONS,
   MAX_CONVERSION,
   MAX_PAYOFF_POINTS,
+  MAX_QUESTION_OPTIONS,
+  MAX_QUESTIONS,
   MIN_ACTIONS,
   MIN_QUESTION_OPTIONS,
   PAYOFF_DECIMALS,
@@ -83,8 +86,10 @@ export const VALIDATION_TEXT = {
   conversion_too_precise: `יחס ההמרה יכול לכלול עד ${CONVERSION_DECIMALS} ספרות אחרי הנקודה העשרונית.`,
   instructions_required: 'לפני הגשה לאישור יש להוסיף הוראות למשתתפים.',
   questions_required: 'לפני הגשה לאישור יש להוסיף לפחות שאלת הבנה אחת.',
+  questions_too_many: `אפשר להוסיף לכל היותר ${MAX_QUESTIONS} שאלות הבנה.`,
   question_required: 'יש להזין את נוסח השאלה.',
   options_too_few: `לכל שאלה צריכות להיות לפחות ${MIN_QUESTION_OPTIONS} תשובות אפשריות.`,
+  options_too_many: `לכל שאלה יכולות להיות לכל היותר ${MAX_QUESTION_OPTIONS} תשובות אפשריות.`,
   option_required: 'יש להזין את נוסח התשובה.',
   correct_index_invalid: 'יש לסמן את התשובה הנכונה.',
 } as const;
@@ -230,6 +235,7 @@ function questionList(value: unknown, purpose: GamePurpose, fail: Fail): Questio
   const items: unknown[] = value;
   // Q10: rule 10's check cannot run without a question.
   if (purpose === 'submit' && items.length === 0) fail('questions', 'too_few', VALIDATION_TEXT.questions_required);
+  if (items.length > MAX_QUESTIONS) fail('questions', 'too_many', VALIDATION_TEXT.questions_too_many);
   return items.map((item, index) => {
     const field = `questions.${index}`;
     if (!isRecord(item)) {
@@ -244,6 +250,7 @@ function questionList(value: unknown, purpose: GamePurpose, fail: Fail): Questio
       const raw: unknown[] = item.options;
       options = raw.map((option, i) => requiredText(option, `${field}.options.${i}`, VALIDATION_TEXT.option_required, fail));
       if (options.length < MIN_QUESTION_OPTIONS) fail(`${field}.options`, 'too_few', VALIDATION_TEXT.options_too_few);
+      else if (options.length > MAX_QUESTION_OPTIONS) fail(`${field}.options`, 'too_many', VALIDATION_TEXT.options_too_many);
     }
     const correct = item.correct_index;
     const correctIndex = typeof correct === 'number' && Number.isInteger(correct) ? correct : -1;

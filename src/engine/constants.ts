@@ -31,5 +31,10 @@ export const PAYOFF_DECIMALS = 2;
 export const MAX_CONVERSION = 100;
 export const CONVERSION_DECIMALS = 6;
 
-/** Answers per comprehension question, as in comprehension_questions.options. */
+/**
+ * Answers per comprehension question: at least 2, as comprehension_questions.options requires, and
+ * at most 6; at most 20 questions per game. The reference editor allows the same.
+ */
 export const MIN_QUESTION_OPTIONS = 2;
+export const MAX_QUESTION_OPTIONS = 6;
+export const MAX_QUESTIONS = 20;

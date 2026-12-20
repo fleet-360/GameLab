@@ -196,6 +196,14 @@ describe('field errors', () => {
     expect(errors(game({ questions: 'x' }))).toEqual([['questions', 'invalid']]);
   });
 
+  it('questions: at most 20 per game and at most 6 answers each, as in the editor', () => {
+    const q = { question: 'ש', options: ['א', 'ב'], correct_index: 0 };
+    expect(errors(game({ questions: Array.from({ length: 20 }, () => q) }))).toEqual([]);
+    expect(errors(game({ questions: Array.from({ length: 21 }, () => q) }))).toEqual([['questions', 'too_many']]);
+    expect(errors(game({ questions: [{ ...q, options: ['1', '2', '3', '4', '5', '6'] }] }))).toEqual([]);
+    expect(errors(game({ questions: [{ ...q, options: ['1', '2', '3', '4', '5', '6', '7'] }] }))).toEqual([['questions.0.options', 'too_many']]);
+  });
+
   it('reports every problem at once', () => {
     expect(errors(game({ title: '', actions2: ['א', 'א'], conversion: 0, payoffs: [] }), 'submit')).toEqual([
       ['title', 'required'],
