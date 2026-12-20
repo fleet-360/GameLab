@@ -94,7 +94,7 @@ describe('the initial choice (rules 3 and 4)', () => {
 
   it('is refused until a response has shown the decision, and that response starts the clock', () => {
     const play = new Play();
-    const refused = play.apply({ type: 'initial', role: 2, actionIndex: 0 }, sec(1));
+    const refused = play.apply({ type: 'initial', role: 2, actionIndex: 0, chance: 1 }, sec(1));
     expect(refused.error).toBe('not_seen');
     expect(refused.events).toEqual([]);
     play.apply({ type: 'seen', role: 2 }, sec(1));
@@ -227,6 +227,51 @@ describe('initial timeouts (rule 6)', () => {
   });
 });
 
+describe('a click made on the first chance (rule 6)', () => {
+  it('is refused once the player\'s own poll has opened and shown the second chance', () => {
+    const play = new Play({ decisionSeconds: 30 });
+    play.poll(1, 0);
+    play.poll(2, 0);
+    play.choose(2, 0, sec(5));
+    play.poll(1, sec(25));
+    play.poll(1, sec(30) + 50); // the countdown-zero poll: the timeout, then the second chance's seen stamp
+    expect(play.state).toMatchObject({ p1_initial_chance: 2, p1_seen_at: at(sec(30) + 50) });
+    const count = play.events.length;
+    const late = play.choose(1, 1, sec(30) + 100, noRandom, 1); // clicked on the first chance's screen
+    expect(late.error).toBe('stale_chance');
+    expect(ACTION_ERROR_STATUS.stale_chance).toBe(409);
+    expect(play.events).toHaveLength(count);
+    expect(play.state).toMatchObject({ initial_action1_index: null, p1_initial_chance: 2, p1_seen_at: at(sec(30) + 50) });
+    // That reply showed the second chance, so the next click is made on it and counts.
+    expect(play.choose(1, 1, sec(31), values(0.25)).error).toBeNull();
+    expect(play.events.at(-2)).toMatchObject({ event_type: 'initial_choice', seen_at: at(sec(30) + 50), decision_ms: 950, metadata: { chance: 2 } });
+  });
+
+  it('refuses a choice for the second chance while the first is still open', () => {
+    const play = new Play({ decisionSeconds: 30 });
+    play.poll(1, 0);
+    const count = play.events.length;
+    expect(play.choose(1, 1, sec(5), noRandom, 2).error).toBe('stale_chance');
+    expect(play.events).toHaveLength(count);
+    expect(play.choose(1, 1, sec(6)).error).toBeNull();
+  });
+
+  it('reports a repeat as a repeat, whatever chance it sends (rule 4)', () => {
+    const play = new Play({ decisionSeconds: 30 });
+    play.poll(1, 0);
+    play.choose(1, 1, sec(5));
+    expect(play.choose(1, 1, sec(6), noRandom, 2).error).toBe('initial_already_chosen');
+  });
+
+  it('refuses it in one-shot mode too', () => {
+    const play = new Play({ mode: 'single', decisionSeconds: 30 });
+    play.poll(1, 0);
+    play.poll(1, sec(30) + 50);
+    expect(play.choose(1, 1, sec(30) + 100, noRandom, 1).error).toBe('stale_chance');
+    expect(play.types.at(-1)).toBe('timeout_second_chance');
+  });
+});
+
 describe('each player has their own deadline (rule 3)', () => {
   it('two players with different deadlines: one gets a second chance while the other still chooses in time', () => {
     const play = new Play({ decisionSeconds: 30 });
@@ -253,8 +298,8 @@ describe('the deadline boundary (Q11, Q25)', () => {
   it('applies the timeout to a choice 1 ms after it: the reply shows the second chance and starts its clock', () => {
     const play = new Play({ decisionSeconds: 30 });
     play.poll(1, 0);
-    const late = play.choose(1, 1, sec(30) + 1);
-    expect(late.error).toBe('not_seen');
+    const late = play.choose(1, 1, sec(30) + 1); // made on the first chance
+    expect(late.error).toBe('stale_chance');
     expect(typesAfterStart(play)).toEqual(['timeout_second_chance']);
     expect(play.state).toMatchObject({ initial_action1_index: null, p1_initial_chance: 2, p1_seen_at: at(sec(30) + 1), p1_deadline: at(sec(60) + 1) });
     expect(play.choose(1, 1, sec(31)).error).toBeNull();
@@ -618,7 +663,7 @@ describe('purity', () => {
     play.poll(1, 0);
     const row = { ...play.state, pair_id: 'kept', updated_at: at(-1) };
     const copy = structuredClone(row);
-    const result = reduce(row, { type: 'initial', role: 1, actionIndex: 1 }, at(sec(1)), noRandom, play.game);
+    const result = reduce(row, { type: 'initial', role: 1, actionIndex: 1, chance: 1 }, at(sec(1)), noRandom, play.game);
     expect(row).toEqual(copy);
     expect(result.state).toMatchObject({ pair_id: 'kept', updated_at: at(-1), initial_action1_index: 1 });
   });

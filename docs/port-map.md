@@ -1184,7 +1184,7 @@ Stage 1 ported the game rules to `src/engine`, imported through `src/engine/inde
 
 | Input | Sent when |
 |---|---|
-| `initial` | a player makes their initial choice (rule 4) |
+| `initial` | a player makes their initial choice (rule 4); carries the `chance` the client acted on (see "Stale-action protection") |
 | `change`, `keep` | the turn holder decides; carries the `version` the client acted on (see "Stale-action protection") |
 | `seen` | a response is about to show the player a pending decision; the first one stamps `pN_seen_at` and `pN_deadline` (rule 3) |
 | `heartbeat` | the player makes a state or action call (rule 7) |
@@ -1194,7 +1194,7 @@ Stage 1 ported the game rules to `src/engine`, imported through `src/engine/inde
 - The handlers compose the inputs inside one transaction: a state call is `heartbeat`, then `seen`; an action call is `heartbeat`, the action, then `seen` for the decision the reply shows next. A refused action still gets its `seen`, so the 409 reply shows the current decision with its deadline.
 - `state` is the row to write: stage 4 updates the columns in `MUTABLE_COLUMNS`. A match's row comes from `startInteraction` and is inserted whole. The database generates `pair_id`, `interaction_number` and `is_test`.
 - `events` are rows of `events` as they are inserted, numbered on from `event_seq`. Only `id` is left to the database.
-- `error` names a refused input: `initial_already_chosen`, `not_your_turn`, `stale_version`, `not_seen` and `ended` get 409, and `invalid_action` gets 400 (`ACTION_ERROR_STATUS`). A refused input writes no event of its own (rule 4), but the result keeps the due transitions applied before it.
+- `error` names a refused input: `initial_already_chosen`, `not_your_turn`, `stale_version`, `stale_chance`, `not_seen` and `ended` get 409, and `invalid_action` gets 400 (`ACTION_ERROR_STATUS`). A refused input writes no event of its own (rule 4), but the result keeps the due transitions applied before it.
 - `outcomes` is set when the call ended the interaction. For each player it says `completed` (with `last` when it was their test interaction, so the payment is drawn now), `returned` to the pool uncounted, `dropped` with a reason, or `excluded`. Stage 4 updates both participants from it in the same transaction.
 - `tests/engine-schema.test.ts` writes the rows and events of several scenarios through the schema, on PGlite and on Postgres 18, and reads them back unchanged.
 
@@ -1223,6 +1223,7 @@ Every place where the engine behaves differently from `base44/shared`, from the 
 | At one moment, a dropout before a timeout (`base44/shared/roundLogic.ts:367-368`) | The same, then role 1 before role 2 | Q26 |
 | A click on a decision no response has shown is accepted, with `seen_at` = now and `decision_ms` = 0 (`base44/functions/gameAction/entry.ts:104-105`) | Refused with 409 `not_seen` | Rule 3 |
 | A turn action applies to whatever turn is current (`base44/functions/gameAction/entry.ts:100-124`) | It carries `version`; a stale one gets 409 `stale_version` | "Stale-action protection" |
+| An initial choice applies to whichever chance is open, so after the deadline a click made on the first chance becomes the second chance's choice (`base44/functions/gameAction/entry.ts:34`, `:62`) | It carries `chance`; a click for a chance that is no longer open gets 409 `stale_chance` | "Stale-action protection" |
 | A repeated initial choice gets 400 when its body is invalid, and after the reveal it becomes a turn action (`base44/functions/gameAction/entry.ts:43-60`, `:100-124`) | 409 `initial_already_chosen` in any phase, whatever it sends | Rule 4 |
 | `seen_at`, `decision_ms` and `detected_at` go in the metadata (`base44/functions/gameAction/entry.ts:83`, `:105`; `base44/shared/roundLogic.ts:412`, `:439`, `:469-473`) | The columns `seen_at`, `decision_ms` and `recorded_at` | The schema |
 | `timeout_second_chance` records `chance: 2`, the new chance (`base44/shared/roundLogic.ts:412`) | `chance: 1`, the chance that ran out, as `timeout_excluded` records 2; `initial_choice` records the chance it was made on | One meaning per key |
@@ -1367,7 +1368,7 @@ Other writers:
 
 - `change` and `keep` carry the `version` of the state the client acted on. After applying due transitions, the server compares it with the locked row. On a mismatch the reply is 409 with the current state, and the action writes nothing.
 - The decision must already have been shown to the caller (`pN_seen_at` set). Otherwise the reply is 409, and that reply stamps `pN_seen_at`.
-- An initial choice carries no version. Rule 4 and the seen check cover it.
+- An initial choice carries the `chance` the client acted on: 2 when its view showed `myDecision.secondChance`, otherwise 1. After applying due transitions, the server compares it with `pN_initial_chance`. On a mismatch the reply is 409 `stale_chance` with the current state, and the choice writes nothing. So a click made on the first chance never becomes the second chance's choice, even when the player's own poll opened and showed the second chance just before the click arrived. A version would refuse valid clicks here, because the other player's seen stamp and choice change it.
 
 #### Races the port removes
 
@@ -1699,7 +1700,7 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 - Initial phase: `initial`.
 - Own turn: `keep` for the keep button, or for a click on the current action. `base44/functions/gameAction/entry.ts:107` already treats such a click as a keep.
 - Any other click: `change`.
-- `change` and `keep` carry the state version they answer; `initial` carries none (see "Stale-action protection").
+- `change` and `keep` carry the state version they answer, and `initial` carries the chance it answers: 2 when the view showed `myDecision.secondChance`, otherwise 1 (see "Stale-action protection").
 
 **`ParticipantGame` removals.** These go: `isRateLimited` and the backoff constants (`src/components/lab/ParticipantGame.jsx:14-20`), `reportRateLimit` (`:31-39`), the signal refs (`:43-46`) and the 'עומס זמני, מנסה שוב' notice (`:49,86,128,171,187`). The 'דגימה אחרונה:' status line stays (`src/components/lab/ParticipantGame.jsx:181-189`).
 
@@ -2005,7 +2006,7 @@ What matches: one-shot mode opens no turn phase and records no first mover (`bas
 - **The initial stamp can lose a race.** It is a guarded write (`base44/functions/gameState/entry.ts:32-37`). When it loses, the reply shows a deadline computed from `started_at`, and the real stamp lands on a later call. The stored `seen_at` then falls after the first response that showed the decision, and the deadline on screen differs from the stored one. Port: the stamp is a column write inside the locked transaction that builds the response.
 - **The turn stamp is best-effort.** `markOwnerSeen` swallows a failed write (`base44/shared/roundLogic.ts:196-203`). The reply then shows the turn with no deadline, and the clock starts on a later call. A decision made in that state records `seen_at` = now and `decision_ms` = 0 (`base44/functions/gameAction/entry.ts:104-105`). Port: the stamp is written in the same locked transaction.
 - **The turn stamp can land on the wrong turn.** `markOwnerSeen` checks a copy of the row that may be stale, and writes with no guard (`base44/shared/roundLogic.ts:190-197`). A slow request that read "my turn, unseen" can write `owner_seen_at` and `turn_deadline` after the player has already acted. That starts the partner's clock before the partner has seen the turn, and it skips the 45 s unseen check (`base44/shared/roundLogic.ts:455`). Port: the stamp is written under the row lock, and only for the caller's own pending decision.
-- **A late initial click becomes an instant second-chance choice.** In the same request, `advance()` first applies the second chance (`base44/functions/gameAction/entry.ts:34`). The click is then accepted with `seen_at` = now and `decision_ms` = 0 (`base44/functions/gameAction/entry.ts:62`, `base44/functions/gameAction/entry.ts:83`). The click answered the first window, and nothing had shown the second chance yet. Port: the timeout is applied and the click is not. The reply shows the second chance and stamps its `seen_at` (Q11).
+- **A late initial click becomes an instant second-chance choice.** In the same request, `advance()` first applies the second chance (`base44/functions/gameAction/entry.ts:34`). The click is then accepted with `seen_at` = now and `decision_ms` = 0 (`base44/functions/gameAction/entry.ts:62`, `base44/functions/gameAction/entry.ts:83`). The click answered the first window, and nothing had shown the second chance yet. Port: the timeout is applied and the click is not. The reply shows the second chance and stamps its `seen_at` (Q11). The click carries `chance: 1`, so it is refused with 409 `stale_chance` even when the player's own poll has already shown the second chance (see "Stale-action protection").
 
 What matches: the turn clock starts with the first response that shows the turn, including the reply to a player's own initial choice (`base44/shared/roundLogic.ts:188-204`, `base44/shared/roundLogic.ts:354-359`).
 

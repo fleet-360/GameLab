@@ -17,8 +17,11 @@ import { type InteractionState, type NewEvent, otherRole, recordEvent, SIDE } fr
 import type { DropReason, EventRow, GameRules, Rng, Role } from './types.js';
 
 export type InteractionInput =
-  /** Rule 4: the initial choice, once. */
-  | { type: 'initial'; role: Role; actionIndex: number }
+  /**
+   * Rule 4: the initial choice, once. chance is the one the client acted on: 2 when its view showed
+   * myDecision.secondChance, otherwise 1.
+   */
+  | { type: 'initial'; role: Role; actionIndex: number; chance: 1 | 2 }
   /** Rule 1: the turn holder changes their action; version is the state the client acted on. */
   | { type: 'change'; role: Role; actionIndex: number; version: number }
   /** Rule 1: the turn holder keeps their action. */
@@ -36,6 +39,7 @@ export type ActionError =
   | 'initial_already_chosen'
   | 'not_your_turn'
   | 'stale_version'
+  | 'stale_chance'
   | 'not_seen'
   | 'invalid_action';
 
@@ -45,6 +49,7 @@ export const ACTION_ERROR_STATUS = {
   initial_already_chosen: 409,
   not_your_turn: 409,
   stale_version: 409,
+  stale_chance: 409,
   not_seen: 409,
   invalid_action: 400,
 } as const satisfies Record<ActionError, 400 | 409>;
@@ -109,7 +114,7 @@ export function reduce<S extends InteractionState>(
       markSeen(s, input.role, t);
       break;
     case 'initial':
-      error = chooseInitial(s, input.role, input.actionIndex, t, rng, game, out);
+      error = chooseInitial(s, input, t, rng, game, out);
       break;
     case 'change':
     case 'keep':
@@ -209,17 +214,20 @@ function markSeen(s: InteractionState, role: Role, now: number): void {
 /** T3, T4, T5: an initial choice. */
 function chooseInitial(
   s: InteractionState,
-  role: Role,
-  actionIndex: number,
+  input: Extract<InteractionInput, { type: 'initial' }>,
   now: number,
   rng: Rng,
   game: GameRules,
   out: Output,
 ): ActionError | null {
+  const { role, actionIndex } = input;
   const side = SIDE[role];
   if (s.status !== 'in_progress') return 'ended';
   // Rule 4: any repeat, before the turn phase or after it, whatever it sends.
   if (s.phase !== 'initial' || s[side.initial] !== null) return 'initial_already_chosen';
+  // A click made on the first chance never becomes the second chance's choice, even when the
+  // player's own poll has already opened and shown the second chance (rule 6).
+  if (input.chance !== s[side.chance]) return 'stale_chance';
   if (s[side.seen] === null) return 'not_seen';
   if (!isValidAction(game, role, actionIndex)) return 'invalid_action';
 

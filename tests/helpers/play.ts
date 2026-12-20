@@ -41,6 +41,8 @@ export class Play {
   readonly game: GameRules;
   /** The version each player's last response showed: what their next change or keep sends. */
   readonly shown: Record<Role, number> = { 1: 0, 2: 0 };
+  /** The initial chance each player's last response showed: what their next initial choice sends. */
+  readonly shownChance: Record<Role, 1 | 2> = { 1: 1, 2: 1 };
 
   constructor(options: PlayOptions = {}) {
     this.game = options.game ?? PD;
@@ -85,7 +87,7 @@ export class Play {
   poll(role: Role, ms: number): void {
     this.apply({ type: 'heartbeat', role }, ms);
     this.apply({ type: 'seen', role }, ms);
-    this.shown[role] = this.state.version;
+    this.remember(role);
   }
 
   /** An action call: heartbeat, the action, the response's seen stamp. Returns the action's result. */
@@ -93,12 +95,25 @@ export class Play {
     this.apply({ type: 'heartbeat', role: input.role }, ms);
     const result = this.apply(input, ms, rng);
     this.apply({ type: 'seen', role: input.role }, ms);
-    this.shown[input.role] = this.state.version;
+    this.remember(input.role);
     return result;
   }
 
-  choose(role: Role, actionIndex: number, ms: number, rng: Rng = noRandom): ReduceResult<InteractionState> {
-    return this.act({ type: 'initial', role, actionIndex }, ms, rng);
+  /** What a response just showed the player: the version and the initial chance their next action sends. */
+  private remember(role: Role): void {
+    this.shown[role] = this.state.version;
+    this.shownChance[role] = role === 1 ? this.state.p1_initial_chance : this.state.p2_initial_chance;
+  }
+
+  /** An initial choice for the chance the player's last response showed, or another one. */
+  choose(
+    role: Role,
+    actionIndex: number,
+    ms: number,
+    rng: Rng = noRandom,
+    chance: 1 | 2 = this.shownChance[role],
+  ): ReduceResult<InteractionState> {
+    return this.act({ type: 'initial', role, actionIndex, chance }, ms, rng);
   }
 
   keep(role: Role, ms: number): ReduceResult<InteractionState> {
