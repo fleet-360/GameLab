@@ -4,6 +4,7 @@
  * and returns one sentence. Adds the checks the schema leaves to the engine (one payoff cell per
  * action pair, numeric payoffs: db/migrations/0001_games.sql), the limits the reference editor
  * enforced only in the browser (2-4 actions, 2-6 answers, 20 questions), Q10 and the ranges of Q28.
+ * Refuses text Postgres cannot store, so a save the validation passes never fails in the database.
  */
 import {
   CONVERSION_DECIMALS,
@@ -70,6 +71,7 @@ export type GameValidation = { ok: true; game: GameFields } | { ok: false; error
 /** The Hebrew texts the editor shows next to each field. */
 export const VALIDATION_TEXT = {
   invalid: 'הערך שנשלח אינו תקין.',
+  text_unstorable: 'הטקסט מכיל תו שאי אפשר לשמור.',
   title_required: 'יש להזין שם למשחק.',
   actions_too_few: `לכל שחקן צריכות להיות לפחות ${MIN_ACTIONS} פעולות.`,
   actions_too_many: `לכל שחקן יכולות להיות לכל היותר ${MAX_ACTIONS} פעולות.`,
@@ -100,6 +102,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Whether Postgres can store the text as sent. A NUL character fails in text and in JSON; an
+ * unpaired surrogate fails in JSON, the form lists are sent in, and would become U+FFFD in text.
+ */
+function storable(text: string): boolean {
+  return !text.includes('\0') && text.isWellFormed();
+}
+
 /** A trimmed text that must not be empty. */
 function requiredText(value: unknown, field: string, message: string, fail: Fail): string {
   if (value !== undefined && typeof value !== 'string') {
@@ -107,16 +117,20 @@ function requiredText(value: unknown, field: string, message: string, fail: Fail
     return '';
   }
   const text = (value ?? '').trim();
-  if (text === '') fail(field, 'required', message);
+  if (!storable(text)) fail(field, 'invalid', VALIDATION_TEXT.text_unstorable);
+  else if (text === '') fail(field, 'required', message);
   return text;
 }
 
 /** A text that may be missing (then ''), kept as sent. */
 function optionalText(value: unknown, field: string, fail: Fail): string {
   if (value === undefined) return '';
-  if (typeof value === 'string') return value;
-  fail(field, 'invalid', VALIDATION_TEXT.invalid);
-  return '';
+  if (typeof value !== 'string') {
+    fail(field, 'invalid', VALIDATION_TEXT.invalid);
+    return '';
+  }
+  if (!storable(value)) fail(field, 'invalid', VALIDATION_TEXT.text_unstorable);
+  return value;
 }
 
 /** 2-4 trimmed, non-empty labels, distinct within the player. Returns null when the list itself is unusable. */

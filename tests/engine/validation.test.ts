@@ -117,6 +117,27 @@ describe('field errors', () => {
     ]);
   });
 
+  it('text the database cannot store: a NUL character or an unpaired surrogate, in any text field', () => {
+    const nul = `א${String.fromCharCode(0)}ב`;
+    const lone = `א${String.fromCharCode(0xd800)}`;
+    const q = { question: 'ש', options: ['א', 'ב'], correct_index: 0 };
+    expect(errors(game({ title: nul }))).toEqual([['title', 'invalid']]);
+    expect(errors(game({ title: lone }))).toEqual([['title', 'invalid']]);
+    expect(errors(game({ description: nul, instructions: lone }))).toEqual([
+      ['description', 'invalid'],
+      ['instructions', 'invalid'],
+    ]);
+    expect(errors(game({ actions1: [nul, 'ב'] }))).toEqual([['actions1.0', 'invalid']]);
+    expect(errors(game({ questions: [{ ...q, question: nul, options: ['א', lone] }] }))).toEqual([
+      ['questions.0.question', 'invalid'],
+      ['questions.0.options.1', 'invalid'],
+    ]);
+    const result = validateGame(game({ title: nul }), 'save');
+    expect(result.ok ? null : result.errors[0]?.message).toBe(VALIDATION_TEXT.text_unstorable);
+    // A surrogate pair is one character, such as an emoji: stored as sent.
+    expect(errors(game({ title: `משחק ${String.fromCodePoint(0x1f3b2)}` }))).toEqual([]);
+  });
+
   it('actions: 2 to 4 per player, each named, distinct within the player', () => {
     expect(errors(game({ actions1: ['רק אחת'], payoffs: [] }))).toEqual([['actions1', 'too_few']]);
     expect(errors(game({ actions2: ['1', '2', '3', '4', '5'], payoffs: [] }))).toEqual([['actions2', 'too_many']]);
