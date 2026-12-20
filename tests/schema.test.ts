@@ -1,10 +1,11 @@
 // The integrity rules the database enforces on its own (constraints, triggers and generated columns
-// in db/migrations), checked against a fresh PGlite database with every migration applied.
+// in db/migrations), checked against a fresh database with every migration applied: PGlite in
+// pnpm test, and a Postgres server in pnpm test:postgres (postgres:18-alpine in CI).
 // Each top-level describe has its own database, and its tests run in order and build on each other:
 // a check reuses the rows that earlier checks created or changed, so run the file as a whole.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ClosableDb, Queryable, SqlParam } from '../server/db/index.js';
-import { createTestDb, sqlState, type TestDb } from './helpers/db.js';
+import { createSchemaTestDb, sqlState, type SchemaTestDb } from './helpers/db.js';
 
 interface IdRow {
   id: string;
@@ -72,7 +73,7 @@ async function expectError(query: Promise<unknown>, code: string): Promise<void>
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('schema', () => {
-  let t: TestDb;
+  let t: SchemaTestDb;
   let db: ClosableDb;
 
   // Rows that later checks reuse, in the order the checks create them.
@@ -90,7 +91,7 @@ describe('schema', () => {
   let it3: IdRow;
 
   beforeAll(async () => {
-    t = await createTestDb();
+    t = await createSchemaTestDb();
     db = t.db;
   });
 
@@ -637,21 +638,21 @@ describe('schema', () => {
         where ev.experiment_id = $1 order by i.started_at, ev.interaction_id, ev.sequence`,
     };
 
-    // The Db interface returns rows only, so these read the column names from PGlite itself.
+    // The Db interface returns rows only, so these read the column names from the driver itself.
     const columns = (result: { fields: Array<{ name: string }> }): string =>
       result.fields.map((field) => field.name).join(', ');
     let interactionRows: InteractionExportRow[] = [];
     let eventRows: EventExportRow[] = [];
 
     it('participants.csv columns (15), 3 rows', async () => {
-      const r = await t.pg.query(SQL.participants, [exp.id]);
+      const r = await t.raw(SQL.participants, [exp.id]);
       expect(columns(r)).toBe(EXPECT.participants);
       expect(r.fields).toHaveLength(15);
       expect(r.rows).toHaveLength(3);
     });
 
     it('interactions.csv columns (31), 3 rows', async () => {
-      const r = await t.pg.query<InteractionExportRow>(SQL.interactions, [exp.id]);
+      const r = await t.raw<InteractionExportRow>(SQL.interactions, [exp.id]);
       interactionRows = r.rows;
       expect(columns(r)).toBe(EXPECT.interactions);
       expect(r.fields).toHaveLength(31);
@@ -664,7 +665,7 @@ describe('schema', () => {
     });
 
     it('events.csv columns (16), 7 rows', async () => {
-      const r = await t.pg.query<EventExportRow>(SQL.events, [exp.id]);
+      const r = await t.raw<EventExportRow>(SQL.events, [exp.id]);
       eventRows = r.rows;
       expect(columns(r)).toBe(EXPECT.events);
       expect(r.fields).toHaveLength(16);
@@ -699,7 +700,7 @@ describe('schema', () => {
 });
 
 describe('schema fixes', () => {
-  let t: TestDb;
+  let t: SchemaTestDb;
   let db: ClosableDb;
 
   // Rows that later checks reuse, in the order they are created.
@@ -712,7 +713,7 @@ describe('schema fixes', () => {
   let interaction: IdRow;
 
   beforeAll(async () => {
-    t = await createTestDb();
+    t = await createSchemaTestDb();
     db = t.db;
     // Fixtures: a submitted game.
     game = await one<IdRow>(

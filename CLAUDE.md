@@ -18,7 +18,7 @@ We are migrating off Base44, whose per-minute rate limits cannot hold a class of
 - **Live updates:** polling, no realtime service. The client polls its own state every 1.5 seconds while waiting for the other player or for a match, and every 5 seconds otherwise. Every action response returns the new state at once.
 - **Sweep:** due timeouts and dropouts are applied lazily at the start of every lobby, game-state, status and export request, at most once every 15 seconds per experiment (claimed atomically through `experiments.swept_at`). `/api/sweep`, protected by a secret, is also called by Vercel Cron: every minute on Vercel Pro, at most daily on Hobby (Hobby rejects deployments whose crons run more often). The lazy sweep alone must be enough for correct behaviour.
 - **Migrations:** plain SQL files in `db/migrations`, applied in order by a small runner.
-- **Tests:** Vitest for the engine and the API (handlers run against PGlite, no hosted database), Playwright for end-to-end.
+- **Tests:** Vitest for the engine and the API (handlers run against PGlite, no hosted database), Playwright for end-to-end. CI also runs the schema tests on Postgres 18 (`postgres:18-alpine`).
 - **Package manager:** pnpm (`corepack enable` if it is missing).
 
 ## Commands
@@ -29,6 +29,7 @@ pnpm dev              # local API on 127.0.0.1:3001, on $DATABASE_URL or else PG
 pnpm lint             # ESLint
 pnpm typecheck        # tsc --noEmit over api/, server/, src/, scripts/, tests/, e2e/
 pnpm test             # Vitest: engine, migrations, schema and handlers against PGlite
+pnpm test:postgres    # the schema tests on the Postgres server at $TEST_POSTGRES_URL (CI: postgres:18-alpine)
 pnpm test:e2e         # Playwright, against pnpm dev on an in-memory PGlite
 pnpm db:migrate       # apply db/migrations to $DATABASE_URL (from the environment or .env)
 pnpm build            # production build of the frontend
@@ -60,7 +61,7 @@ docs/port-map.md     Base44 -> new app map, and reference contradictions
 docs/decisions.md    answers to Q1-Q24, marked where they affect a game rule or export column
 docs/private/        gitignored client material
 reference/base44/    Base44 export, read-only
-.github/workflows/   CI: lint, typecheck, test and test:e2e
+.github/workflows/   CI: lint, typecheck, test and test:e2e; the schema tests on Postgres 18
 ```
 
 ## Engineering rules
@@ -138,7 +139,7 @@ Tables: `games`, `comprehension_questions`, `experiments`, `participation_window
 - Keep Vercel's Git Fork Protection on, and authorise a deployment from a fork only after reading its diff.
 - Node 24.x (`engines` in `package.json`). pnpm comes from `packageManager` through corepack: set `ENABLE_EXPERIMENTAL_COREPACK=1` in the Vercel project, or Vercel installs with its own older pnpm.
 - Run the functions in the Neon database's region (Vercel project settings, Functions), so queries do not cross regions.
-- The tests run PGlite, which is PostgreSQL 19. Check the Neon branches with `SELECT version()` and keep migrations to what both support.
+- The tests run PGlite, which is PostgreSQL 19, but Neon creates new projects on Postgres 18. So CI also runs the schema tests on a `postgres:18-alpine` service container (`pnpm test:postgres`): each test file creates its own databases, applies `db/migrations` with the runner and drops them. Use `postgres:18-alpine` wherever a local Docker Postgres is needed. Check the Neon branches with `SELECT version()` and keep migrations to what both versions support.
 
 ## Roadmap
 
