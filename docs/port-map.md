@@ -1,8 +1,8 @@
 # Port map: Base44 to GameLab
 
-This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers. At the start of stage 1, Q19 was revised and Q4 extended.
+This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers. At the start of stage 1, Q19 was revised and Q4 extended. Porting the engine in stage 1 raised Q25-Q32, which are still open; the engine follows each proposal.
 
-It was written in stage 0. Stage 0 also built the schema in `db/migrations` and its runner (`server/migrate.ts`), the database layer (`server/db`), the request pipeline (`server/http.ts`, `server/routes.ts`) and `/api/health`. The engine, the other routes and the frontend port do not exist yet, so their route, handler and file names below are the plan for stages 1 to 6.
+It was written in stage 0 and brought up to date in stage 1. Stage 0 also built the schema in `db/migrations` and its runner (`server/migrate.ts`), the database layer (`server/db`), the request pipeline (`server/http.ts`, `server/routes.ts`) and `/api/health`. Stage 1 ported the game engine to `src/engine` (see [The engine](#the-engine)). The other routes and the frontend port do not exist yet, so their route, handler and file names below are the plan for stages 2 to 6.
 
 ## Conventions
 
@@ -167,10 +167,10 @@ Metadata keys the reference writes:
 | decision_ms | the same events (same lines; `base44/shared/roundLogic.ts:473` for timeout) | `events.decision_ms` |
 | detected_at | disconnect and the three timeouts (`base44/shared/roundLogic.ts:248`, `:412`, `:439`, `:471`) | `events.recorded_at` |
 | reason | disconnect (`base44/shared/roundLogic.ts:248`) | metadata; also `interactions.end_reason` and `participants.drop_reason` |
-| phase | phase events and the three timeouts (`base44/shared/roundLogic.ts:321`, `:339`, `:364`, `:412`, `:439`, `:470`) | metadata |
+| phase | phase events and the three timeouts (`base44/shared/roundLogic.ts:321`, `:339`, `:364`, `:412`, `:439`, `:470`) | metadata, on every event except start and end |
 | first_mover, draw | the phase event that records the first-mover draw (`base44/shared/roundLogic.ts:364`) | metadata (rule 1: record the draw) |
-| current_turn | phase events when the turn passes (`base44/shared/roundLogic.ts:321`, `:339`) | metadata |
-| chance | timeout_second_chance, timeout_excluded (`base44/shared/roundLogic.ts:412`, `:439`) | metadata |
+| current_turn | phase events when the turn passes (`base44/shared/roundLogic.ts:321`, `:339`) | metadata, on every phase event, the reveal's included |
+| chance | timeout_second_chance, timeout_excluded (`base44/shared/roundLogic.ts:412`, `:439`) | metadata, also on initial_choice: the chance the decision was on, so `timeout_second_chance` records 1 where the reference wrote 2 |
 | previous | change (`base44/functions/gameAction/entry.ts:120`) | metadata |
 | decision_seconds | start (`base44/shared/matchmaking.ts:139`) | metadata |
 
@@ -709,7 +709,7 @@ Port:
   Any other change gets 409.
 - Review, as in the reference: PUT is allowed on a draft, returned or submitted game, so the reviewer can still correct a submitted game. Today the review panel's buttons save the edited game together with the new status (`src/pages/GameEditor.jsx:26`). In the port they first save it with PUT, then call approve or return. `approveGame` runs the submit validation again inside its own transaction, so an edit made after submit cannot approve an invalid game. `returnGame` stores the note.
 - An approved game and its questions are read-only, enforced by database triggers (see "## Data model"). PUT or DELETE on one gets 409; duplicate it instead. DELETE also requires that no experiment uses the game.
-- Validation: before submit, `src/engine/game.ts` runs the editor's checks on the server, plus "at least one question" (Q10). A failure gets 400 with the failing fields.
+- Validation: `validateGame` in `src/engine/validation.ts` runs the editor's checks on the server for every save, and before submit also requires instructions and at least one question (Q10). A failure gets 400 with every failing field (see [The engine](#the-engine)).
 - Atomicity: the game row and its question rows are written in one transaction.
 - Caps: the list returns every game, newest first, with no silent 500 cap.
 
@@ -1071,7 +1071,7 @@ Port: dropped, together with the RateLimitEvent entity. The port does not run un
 
 ### Shared modules
 
-In each table, "Lines" refers to the file named in the heading. "Base44 plumbing" marks code that exists only to work around Base44 (no transactions, rate limits, the RoundSignal realtime nudge); none of it is ported. "Reducer" means `src/engine/interaction.ts`: pure functions that take the row, an input, `now` and a random source, and return the new row, its events and the effects on participants.
+In each table, "Lines" refers to the file named in the heading. "Base44 plumbing" marks code that exists only to work around Base44 (no transactions, rate limits, the RoundSignal realtime nudge); none of it is ported. "Reducer" means `reduce` in `src/engine/interaction.ts` (see [The engine](#the-engine)): it takes the row, an input, `now`, a random source and the game, and returns the new row, its events and each player's outcome.
 
 #### base44/shared/roundLogic.ts
 
@@ -1082,15 +1082,15 @@ In each table, "Lines" refers to the file named in the heading. "Base44 plumbing
 | `INITIAL_STALE_MS` | 11 | 45 s heartbeat age, initial phase | Dropped: 40 s in both phases (Q2) |
 | `HEARTBEAT_MS` | 12 | 20 s heartbeat write throttle | Dropped: every state or action call on a live interaction writes the heartbeat (rule 7); none after the end (Q21) |
 | `nowIso` | 14-16 | Time as ISO text | Dropped: `now` comes from the database |
-| `actionOf`, `participantOf` | 18-24 | Role accessors | `src/engine/interaction.ts` |
-| `lastSeenFor` | 26-30 | A player's heartbeat | `src/engine/interaction.ts`, from `pN_last_seen_at` |
+| `actionOf`, `participantOf` | 18-24 | Role accessors | `SIDE` in `src/engine/state.ts` |
+| `lastSeenFor` | 26-30 | A player's heartbeat | `limitsOf` in `src/engine/interaction.ts`, from `pN_last_seen_at` and `pN_seen_at` |
 | `initialWindowMs` | 35-37 | Decision time, 30 s default | `src/engine/interaction.ts`, no default |
 | `initialStartFor` | 39-43 | Start of the initial window | Replaced by `pN_seen_at` |
 | `initialWindowStart` | 47-49 | Start, or `started_at` if never seen | Dropped: no deadline before seen (rule 3, Q1) |
 | `initialChanceFor` | 51-54 | Chance 1 or 2 | Replaced by `pN_initial_chance` |
 | `initialDeadlineFor` | 56-60 | Initial deadline | Replaced by `pN_deadline` |
-| `bothChosen` | 62-65 | Both initial actions set | `src/engine/interaction.ts` |
-| `otherRole` (internal) | 67-69 | The other role | `src/engine/interaction.ts` |
+| `bothChosen` | 62-65 | Both initial actions set | `chooseInitial` in `src/engine/interaction.ts` |
+| `otherRole` (internal) | 67-69 | The other role | `otherRole` in `src/engine/state.ts` |
 | `RETRY_ATTEMPTS`, `RETRY_DELAY_MS` (internal) | 71-72 | 3 tries; waits 250 ms, then 500 ms | Dropped, Base44 plumbing |
 | `isRateLimited` | 74-77 | Detects a 429 | Dropped, Base44 plumbing |
 | `writeWithRetry` (internal) | 81-101 | Retries a write, then throws 429 or 500. A retried guarded update that had landed reads as a lost race | Dropped, Base44 plumbing: a failed transaction rolls back and returns 500 |
@@ -1099,28 +1099,28 @@ In each table, "Lines" refers to the file named in the heading. "Base44 plumbing
 | `bumpSignal` (internal) | 134-144 | Bumps the RoundSignal version; swallows failures (lines 139-143) | Dropped, Base44 plumbing: clients poll `version` |
 | `transition` (internal) | 148-176 | Guarded `updateMany`, then events, then the signal | `changeInteraction` in `server/interactions.ts` |
 | `applyState` | 178-180 | Transition without events | Absorbed into `changeInteraction` |
-| `markOwnerSeen` | 188-204 | Plain update of the owner's seen time and deadline; swallows failures (lines 196-203) | `markSeen` in the reducer, for every pending decision, under the row lock (rule 3) |
+| `markOwnerSeen` | 188-204 | Plain update of the owner's seen time and deadline; swallows failures (lines 196-203) | `markSeen` in the reducer, from the `seen` input, for every pending decision, under the row lock (rule 3) |
 | `ensureLiveState` | 208-229 | Gives phase-less rows a live state. Only the dead actors create such rows (`base44/actors/Lobby/entry.ts:117-130`) | Dropped, Base44 plumbing: rows are created complete |
 | `applyStep` | 231-233 | Alias of `transition` | `changeInteraction` |
-| `dropOut` | 235-254 | Cancels, writes `disconnect`, then best-effort participant writes. The reason stays in the event; the dropped row gets none (lines 248, 251) | Reducer branch; `drop_reason` and the partner's return in the same transaction (rule 7, Q20) |
-| `completeRound` | 256-303 | Completes, writes `end`, updates participants, draws payment with the interaction's copy of the conversion (line 289) | Reducer branch; participants and payment in the same transaction, payment floored at 0 (rule 11, Q13) |
-| `keepTurn` | 310-326 | The end rule | Reducer (rule 1) |
-| `changeAction` | 328-340 | Change and pass the turn | Reducer (rule 1) |
-| `turnPhaseStart` | 344-361 | Opens the turn phase | Reducer; the first mover's seen stamp comes from `markSeen` |
-| `turnPhaseEvent` | 363-365 | `phase` event with the draw | Reducer (rule 1) |
+| `dropOut` | 235-254 | Cancels, writes `disconnect`, then best-effort participant writes. The reason stays in the event; the dropped row gets none (lines 248, 251) | `endCancelled` in the reducer; its outcomes give each player's `drop_reason` or return, written in the same transaction (rule 7, Q20) |
+| `completeRound` | 256-303 | Completes, writes `end`, updates participants, draws payment with the interaction's copy of the conversion (line 289) | `complete` in the reducer; its outcomes and, for a player's last interaction, `drawPayment` are written in the same transaction, the payment floored at 0 (rule 11, Q13) |
+| `keepTurn` | 310-326 | The end rule | `decideTurn` and `passOrComplete` in the reducer (rule 1) |
+| `changeAction` | 328-340 | Change and pass the turn | `decideTurn` and `passTurn` in the reducer (rule 1) |
+| `turnPhaseStart` | 344-361 | Opens the turn phase | `chooseInitial` in the reducer; the first mover's seen stamp comes from the `seen` input |
+| `turnPhaseEvent` | 363-365 | `phase` event with the draw | `chooseInitial` in the reducer; the event also carries `current_turn` (rule 1) |
 | `advance` | 369-480 | Applies one due transition, a dropout before a timeout (lines 367-368) | `applyDue` in the reducer, looping in time order; the recovery branch (376-387) is dropped |
-| `stateFor` | 482-523 | A player's view | `src/engine/view.ts`, plus `serverNow` |
+| `stateFor` | 482-523 | A player's view | `playerView` in `src/engine/view.ts`, plus `serverNow`, `version` and `endReason` (see [The engine](#the-engine)) |
 
 #### base44/shared/gameLogic.ts
 
 | Symbol | Lines | What it does | Port |
 |---|---|---|---|
-| `publicGame` | 3-11 | Strips `correct` from questions; every other snapshot field, admin ones included, passes through | `src/engine/view.ts`, as a whitelist of fields (rule 10) |
-| `getPayoff` | 13-17 | Payoff of an action pair, 0/0 if missing | `src/engine/game.ts`; no fallback, because games are validated before approval |
-| `getParticipantPayoff` | 19-24 | A participant's payoff | `src/engine/payment.ts` |
-| `calculatePayment` | 26-41 | 80/20 draw with `Math.random()`, rounded to 2 decimals, with no floor, so it can be negative (line 40) | `src/engine/payment.ts`, with injected randomness and a floor at 0 (rule 11, Q13) |
-| `isInWindow` | 43-49 | Index of the open window, in array order, bounds included; defaults to `new Date()` | `src/engine/windows.ts`: windows ordered by `join_opens_at`, `now` passed in |
-| `getNextWindow` | 51-57 | Next window, in array order | `src/engine/windows.ts` |
+| `publicGame` | 3-11 | Strips `correct` from questions; every other snapshot field, admin ones included, passes through | `playerView` in `src/engine/view.ts` carries only the play screen's fields; the instructions and questions screen gets its own whitelist in stage 3 (rule 10) |
+| `getPayoff` | 13-17 | Payoff of an action pair, 0/0 if missing | `payoffOf` in `src/engine/game.ts`; a missing cell throws instead of paying 0, because validation requires every cell before approval |
+| `getParticipantPayoff` | 19-24 | A participant's payoff | `drawPayment` in `src/engine/payment.ts` reads the participant's own `final_payoffN` |
+| `calculatePayment` | 26-41 | 80/20 draw with `Math.random()`, rounded to 2 decimals, with no floor, so it can be negative (line 40) | `drawPayment` in `src/engine/payment.ts`, with injected randomness, exact rounding and a floor at 0 (rule 11, Q13, Q31, Q32) |
+| `isInWindow` | 43-49 | Index of the open window, in array order, bounds included; defaults to `new Date()` | Stage 3: `src/engine/windows.ts`, windows ordered by `join_opens_at`, `now` passed in |
+| `getNextWindow` | 51-57 | Next window, in array order | Stage 3: `src/engine/windows.ts` |
 | `csvEscape` | 59-66 | CSV quoting | `server/export` ("## CSV export") |
 | `blank` (internal) | 68-70 | Null to empty cell | `server/export` |
 | `actionLabel` (internal) | 73-78 | Action name for a participant | `server/export` |
@@ -1141,11 +1141,11 @@ In each table, "Lines" refers to the file named in the heading. "Base44 plumbing
 | `LIVE_WINDOW_MS` | 11 | 30 s liveness | `src/engine/constants.ts` (rule 8) |
 | `STUCK_MS` | 12 | 30 s before a stuck claim is freed | Dropped: the claim and the insert are atomic |
 | `MAX_POOL` | 13 | Reads 50 waiting rows | Dropped: SQL reads the whole live pool |
-| `isLive` | 15-19 | Heartbeat within 30 s | SQL condition in `server/matching.ts` |
+| `isLive` | 15-19 | Heartbeat within 30 s | `isLive` in `src/engine/matching.ts`, 30 s included (Q25); `server/matching.ts` may read the pool with the same condition in SQL |
 | `claim` (internal) | 21-26 | Guarded `updateMany`, waiting to playing; any error counts as a lost race (line 25) | Dropped: advisory lock and row locks |
 | `release` (internal) | 28-33 | Undoes a claim; errors are swallowed (line 32) | Dropped: rollback |
-| `pickPartner` (internal) | 35-48 | Same stage first, one-sided last-partner check, oldest heartbeat | `src/engine/matching.ts`: uniform random; last partner excluded both ways when others wait; no stage preference (rule 8, Q3) |
-| `runMatch` | 50-156 | Reads the pool, claims, creates the interaction, the signal, the start event and the links | `server/matching.ts`: one transaction under the advisory lock; reads the live pool and inserts what `createMatch` in `src/engine/matching.ts` returns: the partner (`pickPartner`), roles drawn with the injected random source, each side's interaction number and test flag, and both decisions opened at `now` (rule 8) |
+| `pickPartner` (internal) | 35-48 | Same stage first, one-sided last-partner check, oldest heartbeat | `pickPartner` in `src/engine/matching.ts`: uniform random; a repeat pair, by either side's last partner, only when no other live candidate is left; no stage preference (rule 8, Q3, Q30) |
+| `runMatch` | 50-156 | Reads the pool, claims, creates the interaction, the signal, the start event and the links | `server/matching.ts`: one transaction under the advisory lock; reads the live pool and inserts what `matchParticipant` in `src/engine/matching.ts` returns: the partner (`pickPartner`), roles drawn with the injected random source, and the row and `start` event that `startInteraction` builds, with each side's interaction number and test flag and both decisions opened at `now` (rule 8) |
 
 #### base44/shared/adminAuth.ts
 
@@ -1157,6 +1157,103 @@ In each table, "Lines" refers to the file named in the heading. "Base44 plumbing
 
 - The module reads the password through `secrets` from `base44:runtime` (line 3). The port reads environment variables.
 - Only adminGames and adminExperiments import the module (`base44/functions/adminGames/entry.ts:2`, `base44/functions/adminExperiments/entry.ts:2`).
+
+### The engine
+
+Stage 1 ported the game rules to `src/engine`, imported through `src/engine/index.ts`. It is pure TypeScript: no I/O, no clock and no `Math.random`, which ESLint enforces for the folder. The caller passes `now`, read once per transaction from the database, and a random source: a function that returns a number from 0 up to but not including 1. The handlers of stages 3 and 4 call the engine and write what it returns.
+
+| File | What it holds | Ported from |
+|---|---|---|
+| `types.ts` | `InteractionRow` and `EventRow`, one field per column of `interactions` and `events` (`db/migrations/0004_interactions.sql`), typed as the `Db` returns them; `GameRules` | the entities |
+| `constants.ts` | the 45 s, 40 s, 30 s and 5 min limits, the 80% share, and the value ranges of the schema, the reference editor and Q28 | `base44/shared/roundLogic.ts:9-12`, `base44/shared/matchmaking.ts:11` |
+| `state.ts` | `InteractionState`, the row without its generated columns and `updated_at`, and `MUTABLE_COLUMNS`, the columns the reducer may change | `base44/shared/roundLogic.ts:18-30` |
+| `interaction.ts` | `reduce`, the reducer, and `nextLimit`, the moment an interaction would next change by itself | `base44/shared/roundLogic.ts:188-480`, `base44/functions/gameAction/entry.ts:40-124` |
+| `view.ts` | `playerView`, what one participant may see | `base44/shared/roundLogic.ts:482-523` |
+| `game.ts` | `payoffOf`, `payoffTable` from each player's point of view, and `maxPayout` | `base44/shared/gameLogic.ts:13-24`, `src/components/lab/PayoffTable.jsx:4-6` |
+| `validation.ts` | `validateGame`, with field-level errors | `src/components/lab/gameHelpers.js:3-15` |
+| `matching.ts` | `isLive`, `pickPartner`, `matchParticipant` and `startInteraction` (T1) | `base44/shared/matchmaking.ts:15-19`, `:35-48`, `:77-140` |
+| `payment.ts` | `drawPayment` | `base44/shared/gameLogic.ts:19-41` |
+| `decimal.ts` | exact decimal arithmetic for points and shekels (Q31) | `base44/shared/gameLogic.ts:40` |
+| `random.ts` | draws from the injected source | none |
+
+`src/engine/windows.ts` (`isInWindow`, `getNextWindow`) comes with the join and lobby routes in stage 3, and `src/engine/quiz.ts` with the quiz route.
+
+#### The reducer
+
+`reduce(state, input, now, rng, game)` returns `{ state, events, error, outcomes }`.
+
+| Input | Sent when |
+|---|---|
+| `initial` | a player makes their initial choice (rule 4) |
+| `change`, `keep` | the turn holder decides; carries the `version` the client acted on (see "Stale-action protection") |
+| `seen` | a response is about to show the player a pending decision; the first one stamps `pN_seen_at` and `pN_deadline` (rule 3) |
+| `heartbeat` | the player makes a state or action call (rule 7) |
+| `clock` | the interaction must be brought up to date without a player, as by the sweep |
+
+- Every call first applies each limit that has passed by `now`, earliest first, then the input. So a late action meets the state its timing allows, and a heartbeat cannot undo a dropout that was already due.
+- The handlers compose the inputs inside one transaction: a state call is `heartbeat`, then `seen`; an action call is `heartbeat`, the action, then `seen` for the decision the reply shows next. A refused action still gets its `seen`, so the 409 reply shows the current decision with its deadline.
+- `state` is the row to write: stage 4 updates the columns in `MUTABLE_COLUMNS`. A match's row comes from `startInteraction` and is inserted whole. The database generates `pair_id`, `interaction_number` and `is_test`.
+- `events` are rows of `events` as they are inserted, numbered on from `event_seq`. Only `id` is left to the database.
+- `error` names a refused input: `initial_already_chosen`, `not_your_turn`, `stale_version`, `not_seen` and `ended` get 409, and `invalid_action` gets 400 (`ACTION_ERROR_STATUS`). A refused input writes no event of its own (rule 4), but the result keeps the due transitions applied before it.
+- `outcomes` is set when the call ended the interaction. For each player it says `completed` (with `last` when it was their test interaction, so the payment is drawn now), `returned` to the pool uncounted, `dropped` with a reason, or `excluded`. Stage 4 updates both participants from it in the same transaction.
+- `tests/engine-schema.test.ts` writes the rows and events of several scenarios through the schema, on PGlite and on Postgres 18, and reads them back unchanged.
+
+#### The view
+
+`playerView(state, role, game, now)` is built after the response's `seen` stamp.
+- It never holds the other player's initial choice before both have chosen (rule 1). From the reveal on, it holds both current actions and `points.mine` and `points.other`, each player's current points, which become the final points at the end (Q19).
+- It holds whose turn it is, the viewer's pending decision with its deadline, the `countdown` (Q16), `serverNow` for the countdown (rule 13), `version`, `endReason` for the remaining player's notice (Q17), and the viewer's own interaction number and test flag (rule 8).
+- `actions.mine` and `actions.other` are the two lists of labels. `payoffTable` is the table from the viewer's side, or null when the game hides it (`show_table`).
+- It holds no participant id.
+
+#### Differences from the reference
+
+Every place where the engine behaves differently from `base44/shared`, from the parts of `base44/functions/gameAction/entry.ts` it absorbs, or from the payoff and validation helpers in `src/components/lab`. Where a numbered rule is involved, "## Where the reference contradicts the rules" has the details.
+
+| Reference | Engine | Why |
+|---|---|---|
+| An unseen initial decision has a deadline counted from `started_at` (`base44/shared/roundLogic.ts:45-49`, `:391-394`) | No deadline until a response shows it; a player who has not received it 45 s after it opened is dropped as `turn_not_seen` | Rule 3, Q1, Q12 |
+| A second chance starts when someone notices the expiry (`base44/shared/roundLogic.ts:406`) | It opens at the missed deadline, and its clock starts when a response shows it | Rules 3 and 6 |
+| Staleness is checked only after a deadline: 45 s in the initial phase, 40 s in turns (`base44/shared/roundLogic.ts:397`, `:458-462`) | 40 s without a heartbeat while a seen decision is pending, in both phases, deadline or not | Rule 7, Q2 |
+| One transition per call (`base44/shared/roundLogic.ts:369-480`) | Every limit passed by `now`, earliest first | "Time and version" |
+| Clock-driven events and `ended_at` carry the time of detection (`base44/shared/roundLogic.ts:241`, `:267`, `:427`) | The moment the limit passed; `recorded_at` keeps the time of detection | Decided without asking |
+| Two silent players: role 1 is dropped and the other returned (`base44/shared/roundLogic.ts:397-398`) | Each player whose limit passed by `now` gets their own event and outcome; `end_reason` comes from the earliest | Q20, Q27 |
+| Two expiries found at once: only the exclusion is recorded (`base44/shared/roundLogic.ts:400`, `:419-449`) | Every passed deadline gets its event; a first deadline that passed after the end is recorded and opens nothing | Rule 6, Q27 |
+| Limits pass once exceeded (`base44/shared/roundLogic.ts:393`, `:455`, `:459`) | The same for every limit, to the millisecond: an action at exactly its deadline counts | Q11, Q25 |
+| At one moment, a dropout before a timeout (`base44/shared/roundLogic.ts:367-368`) | The same, then role 1 before role 2 | Q26 |
+| A click on a decision no response has shown is accepted, with `seen_at` = now and `decision_ms` = 0 (`base44/functions/gameAction/entry.ts:104-105`) | Refused with 409 `not_seen` | Rule 3 |
+| A turn action applies to whatever turn is current (`base44/functions/gameAction/entry.ts:100-124`) | It carries `version`; a stale one gets 409 `stale_version` | "Stale-action protection" |
+| A repeated initial choice gets 400 when its body is invalid, and after the reveal it becomes a turn action (`base44/functions/gameAction/entry.ts:43-60`, `:100-124`) | 409 `initial_already_chosen` in any phase, whatever it sends | Rule 4 |
+| `seen_at`, `decision_ms` and `detected_at` go in the metadata (`base44/functions/gameAction/entry.ts:83`, `:105`; `base44/shared/roundLogic.ts:412`, `:439`, `:469-473`) | The columns `seen_at`, `decision_ms` and `recorded_at` | The schema |
+| `timeout_second_chance` records `chance: 2`, the new chance (`base44/shared/roundLogic.ts:412`) | `chance: 1`, the chance that ran out, as `timeout_excluded` records 2; `initial_choice` records the chance it was made on | One meaning per key |
+| The reveal's `phase` event carries `first_mover` and `draw` (`base44/shared/roundLogic.ts:364`) | Also `current_turn`, like every other `phase` event | One meaning per key |
+| Decision events carry no `phase` (`base44/functions/gameAction/entry.ts:83`, `:105`, `:120`) | `phase` on every event except `start` and `end` | Events read on their own |
+| `disconnect` records `reason`, `dropout` by default, and `detected_at` (`base44/shared/roundLogic.ts:248`) | `phase`, and `reason`: `turn_not_seen` or `no_heartbeat` | Rule 7 |
+| The seen stamp leaves `state_version` alone (`base44/shared/roundLogic.ts:188-204`) | It raises `version`, like every transition | "Time and version" |
+| A missing payoff cell pays 0 (`base44/shared/gameLogic.ts:13-17`) | It throws: validation requires every cell before approval | Rule 11 |
+| `decision_ms` is now minus `seen_at` (`base44/functions/gameAction/entry.ts:105`) | The same, but never below 0 | A clock that steps back |
+| The match sets the first deadline and both heartbeats (`base44/shared/matchmaking.ts:110-112`) | Both decisions open at the match, unseen, with no deadline and no heartbeat | Rule 3, Q1 |
+| Partners: same stage first, then not the candidate's last partner, then the oldest heartbeat (`base44/shared/matchmaking.ts:35-48`) | Uniform among live candidates ordered by id; a repeat pair, by either side's record, only when no other live candidate is left | Rule 8, Q3, Q30 |
+| Both players get the number and test flag of the lower stage (`base44/shared/matchmaking.ts:78-80`) | Each side gets its own | Rule 8 |
+| The role draw places the participant with the smaller id (`base44/shared/matchmaking.ts:67-69`, `:81-82`) | It places the caller | None: both are uniform |
+| A closed experiment still matches (`base44/functions/lobbyJoin/entry.ts:54-150`) | No match | Q6 |
+| Only `waiting` rows are read (`base44/shared/matchmaking.ts:51-54`) | The handler reads the same; the engine also skips a candidate who has played every interaction | A guard |
+| The view returns both payoffs, but every screen shows only the player's own (`src/components/lab/ParticipantGame.jsx:218-222`, `src/pages/JoinExperiment.jsx:123`) | `points.mine` and `points.other` from the reveal to the result | Q19 |
+| The interaction's number and test flag (`base44/shared/roundLogic.ts:505-506`) | The viewer's own | Rule 8 |
+| After the initial choice, the player's own deadline (`base44/shared/roundLogic.ts:492-496`) | The other player's deadline | Q16 |
+| Deadlines counted against the browser's clock (`src/components/lab/ParticipantGame.jsx:150-156`) | `serverNow` in every view | Rule 13 |
+| The same `cancelled` status for both players (`base44/shared/roundLogic.ts:487-491`) | `endReason` | Q17 |
+| The game snapshot minus the correct answers (`base44/shared/roundLogic.ts:504`, `base44/shared/gameLogic.ts:3-11`) | A fixed list of fields: the labels and, if shown, the payoff table | Rule 10 |
+| `secondChance` in the turn phase repeats the interaction's `second_chance` flag (`base44/shared/roundLogic.ts:513`) | Set only for an initial decision on its second chance | Rule 6 |
+| Player 2's payoff table follows player 1's actions (`src/components/lab/PayoffTable.jsx:6`) | Each player's rows follow their own actions | Easier to read |
+| Maximum payouts: the highest p1, p2 and p1 + p2, of any sign, formatted with `Intl.NumberFormat` (`src/components/lab/PayoffTable.jsx:6`, `src/components/lab/gameHelpers.js:4`) | A negative payoff counts as 0; amounts are rounded exactly to agorot | Q13, Q29, Q31 |
+| Validation stops at the first error and returns one sentence (`src/components/lab/gameHelpers.js:6-14`) | Every error, each with its field path, a code and a Hebrew text | Stage 2's editor |
+| A payoff is anything `Number()` reads; a missing cell becomes 0/0 and is saved so (`src/components/lab/gameHelpers.js:3`, `:10`, `:15`) | JSON numbers within ±100,000 with at most 2 decimals; a missing, repeated or unknown cell is an error | Q28 |
+| A conversion rate is any positive value `Number()` reads (`src/components/lab/gameHelpers.js:9`) | Above 0, at most 100, with at most 6 decimals | Q28 |
+| Instructions count as written once tags are stripped, so `&nbsp;` alone counts (`src/components/lab/gameHelpers.js:12`) | `&nbsp;` and white space alone count as empty | Rule 10 |
+| No question is needed; 2-4 actions, 2-6 answers and 20 questions are limits of the browser only (`src/components/lab/gameHelpers.js:11`, `src/components/lab/GameBasics.jsx:7`, `src/components/lab/QuestionsEditor.jsx:5`) | At least one question to submit; the same limits, checked on the server | Q10 |
+| The test interaction is the one with the interaction's flag; learning ones come in the order read; with none of either it falls back or pays 0 (`base44/shared/gameLogic.ts:27-39`) | The participant's own flag; learning ones ordered by the participant's own number; exactly one completed test interaction and at least one learning one are required | Rule 8, Q32 |
+| `Math.round(x × 100) / 100` in floating point, with no floor (`base44/shared/gameLogic.ts:40`) | Exact decimal arithmetic, half away from zero, floored at 0 | Q13, Q31 |
 
 ### Interaction state machine
 
@@ -1170,7 +1267,7 @@ Terms used below:
   - All three fields are cleared when N acts or when the decision ends.
 - Limit: a player's deadline, the 45 s unseen check, or the 40 s heartbeat check.
 - Modes: one-shot mode uses only `initial` (rule 2). Reactive mode adds `turn` (rule 1).
-- Who does what: `src/engine/matching.ts` computes T1 and `server/matching.ts` writes it. The reducer applies the other transitions, and `server/interactions.ts` writes the result.
+- Who does what: `startInteraction` in `src/engine/matching.ts` computes T1 and `server/matching.ts` writes it. The reducer applies the other transitions, and `server/interactions.ts` writes the result.
 
 | # | From | Trigger | To | Events | Rules |
 |---|---|---|---|---|---|
@@ -1207,13 +1304,14 @@ When an interaction ends, the same transaction updates both participants:
 Time and version:
 - The reducer finds the earliest due moment: a deadline, an unseen decision reaching 45 s, or a heartbeat reaching 40 s. It applies that transition and repeats until nothing is due at `now`. The reference applied only one transition per call (`base44/shared/roundLogic.ts:369-480`).
 - Due transitions are applied before the caller's heartbeat is recorded, so a heartbeat that arrives late cannot undo a dropout that was already due.
-- When a dropout and a timeout fall due at the same moment, the dropout applies first, as in the reference (`base44/shared/roundLogic.ts:367-368`).
+- A limit passes once `now` is later than it, so an action that arrives exactly at its deadline counts (Q25).
+- When a dropout and a timeout fall due at the same moment, the dropout applies first, as in the reference (`base44/shared/roundLogic.ts:367-368`); then role 1 before role 2 (Q26).
 - A clock-driven transition takes effect at its due moment:
   - `occurred_at` is that moment, and so is `ended_at` or the next decision's `pN_opened_at`;
   - `recorded_at` is `now`.
 
   So event times do not depend on which poll or sweep noticed them.
-- When a transition ends the interaction, every other limit that has passed by `now` still counts. Each due timeout gets its event (see "## Where the reference contradicts the rules", rule 6). Each player whose second deadline or dropout limit has passed gets their own `timeout_excluded` or `disconnect` event and their own reason (Q20). `ended_at` and `end_reason` come from the earliest.
+- When a transition ends the interaction, every other limit that has passed by `now` still counts. Each due timeout gets its event (see "## Where the reference contradicts the rules", rule 6). Each player whose second deadline or dropout limit has passed gets their own `timeout_excluded` or `disconnect` event and their own reason (Q20). A first deadline that has passed is recorded as `timeout_second_chance` but opens nothing, and that player returns to the pool (Q27). `ended_at` and `end_reason` come from the earliest.
 - `version` goes up on every transition and every seen stamp. Heartbeats never change it.
 - Edge case: a player who leaves right after seeing the initial decision.
   - With `decision_seconds` under 40, T6 opens a second chance they never see, and T12 records `turn_not_seen` 45 s later.
@@ -1734,7 +1832,7 @@ Port:
 - **Lock.** After a click, lock every decision button with a visible disabled style and show 'הבחירה נשלחת…'.
 - **Choice note.** Once the server accepts a decision and the other player decides next, show 'בחרת: X · ממתינים לשחקן השני' in every phase. This is the rule's wording (Q8). X is the action the player chose or kept.
 - **Banners.** One banner shows in every live state: your initial choice, waiting for the other player's initial choice, your turn, and the other player's turn.
-- **Countdown.** It uses server time. During the player's own decision it shows their own deadline. While they wait, it shows the other player's deadline when the state has one, and no number otherwise (proposal).
+- **Countdown.** It uses server time. During the player's own decision it shows their own deadline. While they wait, it shows the other player's deadline when the state has one, and no number otherwise (Q16).
 - **Header.** The header shows the participant's own interaction number and learning or test flag (rule 8). Today it shows the interaction's values (`src/components/lab/ParticipantGame.jsx:212`; `base44/shared/roundLogic.ts:505-506`), which matching computes from the lower of the two counts (`base44/shared/matchmaking.ts:78-79,92`).
 
 #### Rules 1 and 2: both players' points
@@ -2041,7 +2139,7 @@ These break no numbered rule.
 
 ## Open questions
 
-All 24 questions were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1. They are still open: the engine follows each proposal, and each moves to `docs/decisions.md` once settled.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2069,6 +2167,14 @@ All 24 questions were settled at the end of stage 0, each as proposed. At the st
 | Q22 | Limit failed admin logins? | 15 | Yes, 10 per address per 15 min |
 | Q23 | Researcher can release an identifier before the quiz? | 12 | Yes |
 | Q24 | Character rule for identifiers? | 12 | Yes, as proposed |
+| Q25 | Limits pass once exceeded, as in the reference? | 3, 5, 6, 7, 8 | Open; proposal: yes |
+| Q26 | At the same moment, a dropout first, then role 1? | 5, 6, 7 | Open; proposal: yes |
+| Q27 | Count the other player's limits passed by the time the ending is applied? | 6, 7 | Open; proposal: yes |
+| Q28 | Payoffs within ±100,000 with 2 decimals; conversion up to 100 with 6? | 11 | Open; proposal: yes |
+| Q29 | Count negative payoffs as 0 in the maximum payouts? | 11 | Open; proposal: yes |
+| Q30 | Pair the last partner again when nobody else is live? | 8 | Open; proposal: yes |
+| Q31 | Round amounts exactly, half away from zero? | 11 | Open; proposal: yes |
+| Q32 | The reference's two draws, learning interactions by own number? | 11 | Open; proposal: yes |
 
 ### Q1: Initial decision never received
 
@@ -2270,6 +2376,70 @@ The identifier's type is still open (spec sections 13 and 16). Is this character
 - Proposal: yes. After trimming and lowercasing, an identifier has 1-64 characters, no control or invisible character, no space character other than U+0020, and no `;`. Letters in any script, digits, inner spaces, apostrophes, commas and most punctuation pass, so a name or an e-mail address works as well as a student number. The join route answers 400 `identifier_invalid`, and the database refuses the same values (`db/migrations/0003_participants.sql:42-47`).
 - If different: once the type is decided (for example digits only), the join route adds that check and a new migration tightens the constraint. Also say whether full-width digits, which some keyboards type, should be turned into ASCII digits.
 
+### Q25: Limit boundaries
+
+When exactly does a time limit pass?
+- Reference: a deadline passes once `now` is later than it, and so do the 45 s and 40 s checks (`base44/shared/roundLogic.ts:393`, `:455`, `:459-460`). A heartbeat exactly 30 s old still counts as live (`base44/shared/matchmaking.ts:18`).
+- Rules: 3, 5, 6, 7 and 8, with Q11.
+- Proposal: the reference's boundaries, to the millisecond of server time. A deadline, the 45 s unseen limit and the 40 s heartbeat limit pass only once `now` is later. An action that arrives exactly at its deadline counts; from 1 ms later, the timeout applies first and the action gets 409. Matching counts a heartbeat exactly 30 s old as live. Rule 9's 5 minutes also pass only once exceeded (stage 3).
+- If no: name the other boundary. For deadlines, an action that arrives exactly at the deadline would get the timeout.
+
+### Q26: Limits at the same moment
+
+Which limit applies first when two fall on the same millisecond?
+- Reference: a dropout before a timeout (`base44/shared/roundLogic.ts:367-368`), and players in role order (`base44/shared/roundLogic.ts:397`).
+- Rules: 5, 6 and 7.
+- Proposal: the same, as one order: the earlier limit first; at the same moment, a dropout (45 s unseen or 40 s silent) before a deadline; then role 1 before role 2. With `decision_seconds` of 40, a player who leaves right after seeing the initial decision reaches the deadline and the heartbeat limit together, and is dropped as `no_heartbeat`.
+- If no: a deadline first, so that player would get a second chance (initial phase) or a `timeout` (turn) before being dropped.
+
+### Q27: Limits that pass after the interaction ended
+
+When one player's limit ends the interaction, which of the other player's passed limits count?
+- Reference: one transition per call, so most of them are never recorded (`base44/shared/roundLogic.ts:369-480`, and rule 6 in "## Where the reference contradicts the rules").
+- Rules: 6 and 7, with Q20.
+- Proposal: as "Time and version" in "Interaction state machine" says, every limit that has passed by `now`, the moment the ending is applied, including one that passed after the moment the interaction ended. The other player's earliest passed limit applies: a dropout limit drops them, a second deadline excludes them, and a first deadline is recorded as `timeout_second_chance`, opens nothing, and returns them to the pool. Such an event's `occurred_at` can be later than `interactions.ended_at`. So the outcome depends on when the ending is applied; a player who is still polling applies it within seconds, before their own limits pass.
+- If no: count only limits that passed by the moment the interaction ended (`ended_at`). The other player is then returned to the pool unless their own limit had passed by that moment.
+
+### Q28: Ranges for payoffs and conversion rates
+
+What values can a payoff cell and a conversion rate take?
+- Reference: any finite number for either, and a conversion above 0, checked only in the browser (`src/components/lab/gameHelpers.js:9-10`).
+- Rule: 11, with Q13.
+- Proposal: a payoff cell is a number from −100,000 to 100,000 points with at most 2 decimal places. A conversion rate is above 0 and at most 100 shekels per point, with at most 6 decimal places. The schema stores both as `numeric` and checks only that a conversion is above 0 (`db/migrations/0001_games.sql`, `db/migrations/0002_experiments.sql`). The bounds keep every product and sum exact and short in the export, and stop a slip of the keyboard, such as an extra zero, from reaching an approved game. Stage 2 applies the conversion bounds to `experiments.conversion` too.
+- If no: give other bounds. With none, the engine still computes exactly, but long decimals reach the export as typed.
+
+### Q29: Maximum payouts with negative payoffs
+
+How should the editor's maximum payouts treat negative payoffs?
+- Reference: the highest p1, the highest p2 and the highest p1 + p2 in one row, times the conversion rate, whatever their sign (`src/components/lab/PayoffTable.jsx:6`).
+- Rule: 11, with Q13.
+- Proposal: count a negative payoff as 0, since no payment is below 0 (Q13). A player's maximum is max(0, their highest points) times the conversion rate. The pair maximum is the highest max(0, p1) + max(0, p2) in one row, times the conversion rate. For a game without negative payoffs, this is exactly the reference's figure. In the 3x4 test game, the reference's pair maximum is 18 points (20 and −2), while one row pays the pair 23 points (23 and −32, paid as 23 and 0).
+- If no: the reference's figures, which can be lower than what is actually paid, or negative.
+
+### Q30: Matching when only the last partner is live
+
+Rule 8 avoids pairing the same two again in a row when others are waiting. Who counts as others?
+- Reference: candidates are first narrowed to the same stage, and the last partner is avoided only within that pool, by the candidate's record alone (`base44/shared/matchmaking.ts:37-40`).
+- Rule: 8, with Q3.
+- Proposal: others are live participants (a heartbeat in the last 30 s) who still have interactions to play. A pair is a repeat when either one's last partner is the other. When at least one live candidate is not a repeat, the pick is uniform among those. When every live candidate is a repeat, which normally means the last partner is the only one waiting, the two are paired again rather than kept waiting. A participant whose heartbeat is older than 30 s does not count as waiting.
+- If no: keep the two apart until someone else is live, which can leave the last two participants of a session waiting for each other until the session ends.
+
+### Q31: Rounding money
+
+How are amounts rounded to agorot?
+- Reference: `Math.round(points × conversion × 100) / 100` in floating point for payments (`base44/shared/gameLogic.ts:40`), and `Intl.NumberFormat` with at most 2 fraction digits for the editor's maximums (`src/components/lab/gameHelpers.js:4`). Floating point rounds some exact halves down: 1.005 points at 1 shekel per point pays 1.00.
+- Rule: 11, with Q13.
+- Proposal: multiply exactly in decimal and round once, half away from zero, to 2 decimal places, then floor at 0 (Q13). So 1.005 points at 1 shekel per point pays 1.01, and 0.5 points at 0.01 pays 0.01. Amounts are decimal text, as `participants.payment_amount` (`numeric`) stores them.
+- If no: name the rounding, such as half to even, or down to the agora.
+
+### Q32: How the 80/20 draw is taken
+
+Rule 11 pays the test interaction 80% of the time and a random completed learning interaction otherwise. How is that drawn from the random source?
+- Reference: `Math.random() < 0.8` picks the test interaction; otherwise a second `Math.random()` indexes the learning interactions in the order the read returned them (`base44/shared/gameLogic.ts:29-35`).
+- Rule: 11, with rule 8.
+- Proposal: the same two draws, from the injected random source, so a seeded source repeats the draw. A first value below 0.8 picks the test interaction. Otherwise a second value picks uniformly among the participant's completed learning interactions, ordered by their own interaction number. Only the participant's own side of each interaction counts (rule 8). The draw requires exactly one completed test interaction and at least one completed learning one; an experiment has 1 to 5 learning interactions.
+- If no: name the order or the draw.
+
 ### Decided without asking
 
 These points were settled without a question. Say so if any should change.
@@ -2289,3 +2459,4 @@ These points were settled without a question. Say so if any should change.
 - Secrets are split: `ADMIN_SESSION_SECRET` signs admin sessions and `PARTICIPANT_TOKEN_SECRET` signs participant tokens, so rotating one never touches the other. Each secret needs at least 32 characters and `ADMIN_PASSWORD` at least 16. A missing or short value makes the route answer 500; nothing falls back to a default.
 - Admin sessions are rows in `admin_sessions`, so logout ends the session on the server too.
 - CSV details: CRLF after every row; `final_payoff1` and `final_payoff2` print empty for interactions that did not complete, and `payment_amount` prints empty until the draw (the reference printed 0 for both); `participant1_is_test` and `participant2_is_test` print `test` or `learning`, like `is_test`; file names stay `<experiment title>_<file>.csv`; a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe.
+- Stage 1: the engine choices in [Differences from the reference](#differences-from-the-reference) that cite no rule or question: the event metadata keys, the order of the payoff-table rows, the `not_seen` refusal, and the error for a missing payoff cell.
