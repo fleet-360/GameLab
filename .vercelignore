@@ -1,0 +1,23 @@
+# Never uploaded to Vercel: local secrets and data, client material, the Base44 reference, docs,
+# tests and scripts. The deployment needs api/, server/, public/ and the files at the root.
+# A leading / matches at the root only: an unanchored db/ would also drop server/db/.
+# tests/deploy.test.ts checks this file against the repo.
+.env
+.env.*
+*.csv
+*.dump
+*.sql
+*.sql.*
+*.log
+/.pglite/
+/docs/
+/reference/
+/db/
+/scripts/
+/tests/
+/e2e/
+/playwright/
+/playwright-report/
+/blob-report/
+/test-results/
+/coverage/
