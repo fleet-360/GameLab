@@ -466,7 +466,7 @@ The reference builder is buildSummaryCsv (`base44/shared/gameLogic.ts:91-125`), 
 | final_payoff2 | `interactions.final_payoff2` | `it.final_payoff2`, 0 if missing (`base44/shared/gameLogic.ts:119`) | as final_payoff1 |
 | change_count | `interactions.change_count` | `it.change_count`, 0 if missing (`base44/shared/gameLogic.ts:120`) | none |
 | started_at | `interactions.started_at` | `it.started_at`, empty if missing (`base44/shared/gameLogic.ts:120`) | database clock |
-| ended_at | `interactions.ended_at` | `it.ended_at`, empty if missing (`base44/shared/gameLogic.ts:120`) | set exactly when the interaction is no longer in progress (`interactions_ended_at`). For an ending applied lazily the reference stored the detection time (`base44/shared/roundLogic.ts:241`, `:267`, `:427`). The port stores the moment the ending condition was met (the deadline that passed, or the last heartbeat plus the dropout limit), the same as the `occurred_at` of the events that end it; `events.recorded_at` keeps the detection time |
+| ended_at | `interactions.ended_at` | `it.ended_at`, empty if missing (`base44/shared/gameLogic.ts:120`) | set exactly when the interaction is no longer in progress (`interactions_ended_at`). For an ending applied lazily the reference stored the detection time (`base44/shared/roundLogic.ts:241`, `:267`, `:427`). The port stores the moment the ending condition was met: the second deadline that passed (`missed_both_chances`), 45 s after the unseen decision opened (`turn_not_seen`), or 40 s after the later of its seen stamp and the player's last heartbeat (`no_heartbeat`). That is the `occurred_at` of the event that ended it; the other player's events can carry a later one (Q20, Q27). `events.recorded_at` keeps the detection time |
 | end_reason | `interactions.end_reason` | derived from the last disconnect or timeout_excluded event (`base44/shared/gameLogic.ts:82-89`, `:121`) | stored, not derived; only no_heartbeat, turn_not_seen or missed_both_chances |
 | participant1_interaction_number | `interactions.participant1_interaction_number` | none | new: participant 1's own number (rule 8) |
 | participant1_is_test | `interactions.participant1_is_test` | none | new: participant 1's own test flag |
@@ -1217,8 +1217,8 @@ Every place where the engine behaves differently from `base44/shared`, from the 
 | Staleness is checked only after a deadline: 45 s in the initial phase, 40 s in turns (`base44/shared/roundLogic.ts:397`, `:458-462`) | 40 s without a heartbeat while a seen decision is pending, in both phases, deadline or not | Rule 7, Q2 |
 | One transition per call (`base44/shared/roundLogic.ts:369-480`) | Every limit passed by `now`, earliest first | "Time and version" |
 | Clock-driven events and `ended_at` carry the time of detection (`base44/shared/roundLogic.ts:241`, `:267`, `:427`) | The moment the limit passed; `recorded_at` keeps the time of detection | Decided without asking |
-| Two silent players: role 1 is dropped and the other returned (`base44/shared/roundLogic.ts:397-398`) | Each player whose limit passed by `now` gets their own event and outcome; `end_reason` comes from the earliest | Q20, Q27 |
-| Two expiries found at once: only the exclusion is recorded (`base44/shared/roundLogic.ts:400`, `:419-449`) | Every passed deadline gets its event; a first deadline that passed after the end is recorded and opens nothing | Rule 6, Q27 |
+| Two silent players: role 1 is dropped and the other returned (`base44/shared/roundLogic.ts:397-398`) | The other player's limits that passed by `now` apply as they would have in play, each with its own event and outcome; `end_reason` comes from the limit that ended the interaction | Q20, Q27 |
+| Two expiries found at once: only the exclusion is recorded (`base44/shared/roundLogic.ts:400`, `:419-449`) | Both get their event; the other player's first deadline is recorded as `timeout_second_chance` and opens nothing | Rule 6, Q27 |
 | Limits pass once exceeded (`base44/shared/roundLogic.ts:393`, `:455`, `:459`) | The same for every limit, to the millisecond: an action at exactly its deadline counts | Q11, Q25 |
 | At one moment, a dropout before a timeout (`base44/shared/roundLogic.ts:367-368`) | The same, then role 1 before role 2 | Q26 |
 | A click on a decision no response has shown is accepted, with `seen_at` = now and `decision_ms` = 0 (`base44/functions/gameAction/entry.ts:104-105`) | Refused with 409 `not_seen` | Rule 3 |
@@ -1278,13 +1278,13 @@ Terms used below:
 | T4 | `initial` | Second choice, one-shot | `completed` | `initial_choice`, `end` | 2 |
 | T5 | `initial` | Second choice, reactive | `turn`; first mover drawn and opened | `initial_choice`, `phase` (first mover, draw) | 1 |
 | T6 | `initial` | N's first deadline passes | `initial`; N's second chance opened | `timeout_second_chance` | 6 |
-| T7 | `initial` | N's second deadline passes | `cancelled`, `missed_both_chances` | `timeout_excluded` for each player whose own second deadline has passed | 6 |
+| T7 | `initial` | N's second deadline passes | `cancelled`, `missed_both_chances` | `timeout_excluded`, then the other player's passed limits (see "Time and version") | 6, Q27 |
 | T8 | `turn` | Holder keeps; no change yet; holder is first mover | `turn`, other player opened | `keep`, `phase` | 1 |
 | T9 | `turn` | Holder keeps, any other case | `completed` | `keep`, `end` | 1 |
 | T10 | `turn` | Holder changes | `turn`, other player opened | `change`, `phase` | 1 |
 | T11 | `turn` | Holder's deadline passes | As T8 or T9 | `timeout`, then `phase` or `end` | 5 |
-| T12 | `initial`, `turn` | A pending decision still unseen 45 s after it opened | `cancelled`, `turn_not_seen` | `disconnect` for each player whose limit has passed | 7, Q12, Q20 |
-| T13 | `initial`, `turn` | A seen pending decision, no heartbeat for 40 s | `cancelled`, `no_heartbeat` | `disconnect` for each player whose limit has passed | 7, Q2, Q20 |
+| T12 | `initial`, `turn` | A pending decision still unseen 45 s after it opened | `cancelled`, `turn_not_seen` | `disconnect`, then the other player's passed limits (see "Time and version") | 7, Q12, Q20, Q27 |
+| T13 | `initial`, `turn` | A seen pending decision, no heartbeat for 40 s | `cancelled`, `no_heartbeat` | `disconnect`, then the other player's passed limits (see "Time and version") | 7, Q2, Q20, Q27 |
 
 Event details:
 - Decision events (`initial_choice`, `keep`, `change`, `timeout`, `timeout_second_chance`, `timeout_excluded`) carry the player, `seen_at` and `decision_ms`.
@@ -1312,7 +1312,13 @@ Time and version:
   - `recorded_at` is `now`.
 
   So event times do not depend on which poll or sweep noticed them.
-- When a transition ends the interaction, every other limit that has passed by `now` still counts. Each due timeout gets its event (see "## Where the reference contradicts the rules", rule 6). Each player whose second deadline or dropout limit has passed gets their own `timeout_excluded` or `disconnect` event and their own reason (Q20). A first deadline that has passed is recorded as `timeout_second_chance` but opens nothing, and that player returns to the pool (Q27). `ended_at` and `end_reason` come from the earliest.
+- When a transition ends the interaction, the other player's limits that have passed by `now` still apply, as they would have in play (Q20, Q27):
+  - their earliest passed limit comes first;
+  - a dropout limit drops them, with their own `disconnect` event and reason;
+  - a second deadline excludes them, with `timeout_excluded`;
+  - a first deadline is recorded as `timeout_second_chance` and opens nothing. The second chance it would have opened is one no response ever showed, so if 45 s have also passed since that deadline, they are dropped as `turn_not_seen` (Q12). Otherwise they return to the pool. The limits of the decision that the deadline replaced no longer count, as in play.
+
+  `ended_at` and `end_reason` come from the limit that ended the interaction, so the other player's events can carry a later `occurred_at`. See also rule 6 in "## Where the reference contradicts the rules".
 - `version` goes up on every transition and every seen stamp. Heartbeats never change it.
 - Edge case: a player who leaves right after seeing the initial decision.
   - With `decision_seconds` under 40, T6 opens a second chance they never see, and T12 records `turn_not_seen` 45 s later.
@@ -2028,7 +2034,7 @@ What matches: the timeout itself. It writes a `timeout` event with `is_timeout`,
 ### Rule 6: Initial-choice timeouts
 
 - **A 45 s staleness check runs before the chances.** A due player whose game heartbeat is more than 45 s old is dropped as `no_heartbeat`, with no second chance (`base44/shared/roundLogic.ts:397-398`). A player who never opened the screen keeps the interaction start as their heartbeat (`base44/shared/matchmaking.ts:111-112`). So that player is excluded, as the rule says, only if the decision time is 22 s or less and both expiries are noticed within 45 s of the start. Otherwise they are dropped: at the first expiry if it is noticed more than 45 s after the start, and at the second expiry if not. Port: follows Q1, Q2 and Q12. Under their proposals, the outcome depends on what the player received and on their own heartbeat, not on the decision time.
-- **One expiry can go unrecorded.** Sometimes one call finds two expiries at once: one player's second window and the other player's first. Then only the exclusion branch runs (`base44/shared/roundLogic.ts:400`, `base44/shared/roundLogic.ts:419-449`). The second player gets no `timeout_second_chance` event and goes back to the pool. Port: the engine records every due timeout in the transaction that ends the interaction.
+- **One expiry can go unrecorded.** Sometimes one call finds two expiries at once: one player's second window and the other player's first. Then only the exclusion branch runs (`base44/shared/roundLogic.ts:400`, `base44/shared/roundLogic.ts:419-449`). The second player gets no `timeout_second_chance` event and goes back to the pool. Port: the transaction that ends the interaction also applies the other player's passed limits, so the second player's expiry gets its `timeout_second_chance` event (see "Time and version" in "Interaction state machine").
 - **Exclusion writes are best-effort.** The participant updates swallow errors (`base44/shared/roundLogic.ts:443-448`). If the `excluded` write fails, the participant stays `playing`, and `lobbyJoin` returns them to the pool after 30 s (`base44/functions/lobbyJoin/entry.ts:94-110`). An excluded player can then play again. Port: the participant updates commit together with the interaction's end.
 - **The end reason is not stored.** The interaction has no `end_reason`. The export rebuilds `missed_both_chances` from the last `timeout_excluded` event (`base44/shared/gameLogic.ts:82-89`), so a lost event leaves it blank. `excluded_reason` holds the Hebrew sentence 'לא נענו ההחלטות בזמן הנדרש' instead of a code (`base44/shared/roundLogic.ts:444`). Port: `interactions.end_reason` and `participants.excluded_reason` both hold `missed_both_chances` (see [Data model](#data-model)). The Hebrew sentence becomes the message shown for that code.
 - **The fresh deadline starts at detection,** not when the player sees it. Port: see rule 3.
@@ -2040,7 +2046,7 @@ What matches: the second chance is for that player only, exclusion comes only af
 - **Not every state call is a heartbeat.** `gameState` writes the game heartbeat only when the stored one is more than 20 s old (`base44/functions/gameState/entry.ts:44-46`). Turn actions never write it; only the initial choice does (`base44/functions/gameAction/entry.ts:66`). `lobbyJoin` writes it only after 15 s (`base44/functions/lobbyJoin/entry.ts:121-126`). With 10 s polls, a connected player's heartbeat can be about 30 s old. Port: every state call on a live interaction writes the heartbeat; once the interaction has ended, none is written until the next lobby or session call (Q21).
 - **The 40 s check waits for the deadline.** Staleness is tested only after the turn deadline has passed (`base44/shared/roundLogic.ts:458-462`). A turn holder who vanished keeps the partner waiting until their deadline, and the editor allows decision times up to 3600 s (`src/components/lab/ExperimentSettings.jsx:5`). Port: the 40 s check applies whether or not the deadline has passed (Q2).
 - **The initial phase uses different checks.** It has no `turn_not_seen`, and its 45 s staleness test runs only after the deadline (`base44/shared/roundLogic.ts:11`, `base44/shared/roundLogic.ts:391-398`). Port: Q1, Q2 and Q12.
-- **When both players are stale in the initial phase, only role 1 is dropped.** `due.find` takes the first stale player in role order, and `dropOut` returns the other one to the pool even if they are silent too (`base44/shared/roundLogic.ts:397-398`, `base44/shared/roundLogic.ts:252`). Port: each player is judged on their own heartbeat (Q12, Q20).
+- **When both players are stale in the initial phase, only role 1 is dropped.** `due.find` takes the first stale player in role order, and `dropOut` returns the other one to the pool even if they are silent too (`base44/shared/roundLogic.ts:397-398`, `base44/shared/roundLogic.ts:252`). Port: each player is judged on their own limits (Q12, Q20, Q27).
 - **The partner sees no message.** Both players get the same `cancelled` status with no reason (`base44/shared/roundLogic.ts:487-491`), and the client goes straight back to the lobby (`src/components/lab/ParticipantGame.jsx:67-70`, `src/pages/JoinExperiment.jsx:95`). Partner texts exist only in the dead actors (`base44/actors/GameRoom/entry.ts:347`, `base44/actors/GameRoom/entry.ts:372`). Port: the state response tells the remaining player why the interaction ended, and the lobby shows a notice above the waiting text (text: Q17).
 - **The reason lives only in the disconnect event.** The interaction stores no `end_reason` and the participant stores no reason. The export and the excluded screen read it back from the event (`base44/shared/gameLogic.ts:82-89`, `base44/shared/gameLogic.ts:156-162`, `base44/functions/lobbyJoin/entry.ts:24-35`), so a lost event loses the reason. Port: `interactions.end_reason` and `participants.drop_reason`, written with the `disconnect` event in one transaction.
 - **A failed drop write lets the player back in.** `dropOut` swallows participant-update errors (`base44/shared/roundLogic.ts:251-252`). A player left in `playing` is returned to the pool after 30 s (`base44/functions/lobbyJoin/entry.ts:94-110`). Port: the drop commits together with the interaction's end.
@@ -2398,8 +2404,16 @@ Which limit applies first when two fall on the same millisecond?
 When one player's limit ends the interaction, which of the other player's passed limits count?
 - Reference: one transition per call, so most of them are never recorded (`base44/shared/roundLogic.ts:369-480`, and rule 6 in "## Where the reference contradicts the rules").
 - Rules: 6 and 7, with Q20.
-- Proposal: as "Time and version" in "Interaction state machine" says, every limit that has passed by `now`, the moment the ending is applied, including one that passed after the moment the interaction ended. The other player's earliest passed limit applies: a dropout limit drops them, a second deadline excludes them, and a first deadline is recorded as `timeout_second_chance`, opens nothing, and returns them to the pool. Such an event's `occurred_at` can be later than `interactions.ended_at`. So the outcome depends on when the ending is applied; a player who is still polling applies it within seconds, before their own limits pass.
-- If no: count only limits that passed by the moment the interaction ended (`ended_at`). The other player is then returned to the pool unless their own limit had passed by that moment.
+- Proposal: as "Time and version" in "Interaction state machine" says, the other player's limits that have passed by `now`, the moment the ending is applied, apply as they would have in play, including ones that passed after the moment the interaction ended.
+  - Their earliest passed limit comes first: a dropout limit drops them and a second deadline excludes them.
+  - A first deadline is recorded as `timeout_second_chance` and opens nothing. The second chance it would have opened was never shown, so once 45 s have passed since that deadline they are dropped as `turn_not_seen` (Q12). Before that, they return to the pool.
+  - Such an event's `occurred_at` can be later than `interactions.ended_at`.
+
+  So the outcome depends on when the ending is applied; a player who is still polling applies it within seconds, before their own limits pass.
+- This is how the engine reads Q20's "silent": a player whose own limit has passed, as play would have applied it. A first deadline that comes before the 40 s silence limit replaces that limit with the second chance's 45 s. With a 60 s decision time, a player who last polled at 30 s counts as silent from 105 s, not from 70 s. When this question is settled, the Q20 row in `docs/decisions.md` gets a pointer to it.
+- If no, either:
+  - count only limits that passed by the moment the interaction ended (`ended_at`), so the other player is returned to the pool unless their own limit had passed by then; or
+  - judge silence by the heartbeat alone: a player with no heartbeat for 40 s by `now` is dropped as `no_heartbeat`, even when their first deadline came first.
 
 ### Q28: Ranges for payoffs and conversion rates
 

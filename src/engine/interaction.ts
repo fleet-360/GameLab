@@ -374,9 +374,11 @@ function secondChance(s: InteractionState, limit: Limit, now: number, out: Outpu
 
 /**
  * T7, T12, T13: the interaction ends incomplete at the first limit's moment, for its reason. The
- * other player's earliest limit that has also passed by now counts too (Q20, Q27): a dropout limit
- * drops them, a second deadline excludes them, and a first deadline is recorded but opens nothing.
- * Anyone else goes back to the pool.
+ * other player's limits that have also passed by now apply as they would have in play (Q20, Q27):
+ * their earliest passed limit first. A dropout limit drops them and a second deadline excludes
+ * them. A first deadline is recorded and opens nothing, but the second chance it would have opened
+ * is one no response ever showed, so once 45 s have passed since that deadline they are dropped as
+ * turn_not_seen (Q12). Anyone else goes back to the pool.
  */
 function endCancelled(s: InteractionState, first: Limit, now: number, out: Output): void {
   const outcomes: Record<Role, PlayerOutcome> = { 1: { kind: 'returned' }, 2: { kind: 'returned' } };
@@ -385,7 +387,11 @@ function endCancelled(s: InteractionState, first: Limit, now: number, out: Outpu
   const passed = limitsOf(s, other)
     .filter((limit) => limit.at < now)
     .sort(compareLimits)[0];
-  if (passed !== undefined) outcomes[other] = applyEnding(s, passed, now, out);
+  if (passed !== undefined) {
+    outcomes[other] = applyEnding(s, passed, now, out);
+    const unseen: Limit = { role: other, kind: 'unseen', at: passed.at + UNSEEN_LIMIT_MS };
+    if (outcomes[other].kind === 'returned' && unseen.at < now) outcomes[other] = applyEnding(s, unseen, now, out);
+  }
 
   s.status = 'incomplete';
   s.phase = 'cancelled';

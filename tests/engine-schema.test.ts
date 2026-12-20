@@ -205,7 +205,7 @@ describe('the engine on the schema', () => {
     await roundTrip(p);
   });
 
-  it('a chain applied by one late sweep, and a first deadline recorded after a dropout', async () => {
+  it('a chain applied by one late sweep, a first deadline recorded after a dropout, and the unseen second chance after it', async () => {
     const chain = play({ decisionSeconds: 10 });
     reveal(chain, 2);
     chain.clock(sec(200));
@@ -218,6 +218,14 @@ describe('the engine on the schema', () => {
     after.clock(sec(65));
     expect(after.types.slice(1)).toEqual(['disconnect', 'timeout_second_chance']);
     await roundTrip(after);
+
+    const unseen = play({ decisionSeconds: 60 });
+    unseen.poll(1, 0);
+    unseen.poll(2, 0);
+    unseen.poll(1, sec(30));
+    unseen.clock(sec(106)); // role 1's second chance, never shown, ran out at 105 s: after ended_at (40 s)
+    expect(unseen.types.slice(1)).toEqual(['disconnect', 'timeout_second_chance', 'disconnect']);
+    await roundTrip(unseen);
   });
 
   it('the first-mover draw in the phase metadata, and a change event\'s previous action', async () => {
