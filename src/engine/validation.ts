@@ -107,10 +107,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Whether Postgres can store the text as sent. A NUL character fails in text and in JSON; an
- * unpaired surrogate fails in JSON, the form lists are sent in, and would become U+FFFD in text.
+ * unpaired surrogate fails in JSON, the form lists are sent in, and in text the driver refuses or
+ * replaces it. In a u-flag pattern a surrogate pair is one character, so \p{Cs} finds only an
+ * unpaired surrogate; unlike String.prototype.isWellFormed, it also runs in older browsers.
  */
 function storable(text: string): boolean {
-  return !text.includes('\0') && text.isWellFormed();
+  return !text.includes('\0') && !/\p{Cs}/u.test(text);
 }
 
 /** A trimmed text that must not be empty. */

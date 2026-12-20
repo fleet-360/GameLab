@@ -132,6 +132,17 @@ describe('field errors', () => {
       ['questions.0.question', 'invalid'],
       ['questions.0.options.1', 'invalid'],
     ]);
+    // A lone low surrogate, a pair in the wrong order and a lone high one at the start.
+    const low = String.fromCharCode(0xdc00);
+    const high = String.fromCharCode(0xd800);
+    expect(errors(game({ title: `משחק${low}`, actions2: [`א${low}`, 'ב'] }))).toEqual([
+      ['title', 'invalid'],
+      ['actions2.0', 'invalid'],
+    ]);
+    expect(errors(game({ description: `${high}א`, questions: [{ ...q, options: ['א', `${low}${high}`] }] }))).toEqual([
+      ['description', 'invalid'],
+      ['questions.0.options.1', 'invalid'],
+    ]);
     const result = validateGame(game({ title: nul }), 'save');
     expect(result.ok ? null : result.errors[0]?.message).toBe(VALIDATION_TEXT.text_unstorable);
     // A surrogate pair is one character, such as an emoji: stored as sent.
