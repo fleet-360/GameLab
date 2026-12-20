@@ -21,6 +21,7 @@ describe('before both have chosen (rule 1)', () => {
     before.poll(1, 0);
     before.poll(2, 0);
     // Role 2's view is the same whether role 1 has chosen or not, apart from the version.
+    expect(other.version).toBeGreaterThan(view(before, 2, sec(4)).version);
     expect({ ...other, version: 0 }).toEqual({ ...view(before, 2, sec(4)), version: 0 });
     expect(view(play, 1, sec(4))).toMatchObject({ myAction: 1, otherAction: null, revealed: false, points: null, myDecision: null });
   });

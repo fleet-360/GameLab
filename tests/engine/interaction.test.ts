@@ -17,7 +17,9 @@ describe('one-shot mode (rule 2)', () => {
     play.poll(2, 0);
     expect(play.choose(1, 1, sec(4)).error).toBeNull();
     expect(play.state.status).toBe('in_progress');
+    const waiting = play.state.version; // what role 1's polls show while they wait
     expect(play.choose(2, 0, sec(7)).error).toBeNull(); // no random draw: noRandom would throw
+    expect(play.state.version).toBeGreaterThan(waiting); // so role 1's next poll shows the result
     expect(typesAfterStart(play)).toEqual(['initial_choice', 'initial_choice', 'end']);
     expect(play.state).toMatchObject({
       status: 'completed',
@@ -448,6 +450,18 @@ describe('both players silent (Q20)', () => {
     expect(play.outcomes).toEqual({ 1: { kind: 'dropped', reason: 'no_heartbeat' }, 2: { kind: 'dropped', reason: 'no_heartbeat' } });
   });
 
+  it('found late, both still get one event each: a dropout is never followed by an unseen second chance', () => {
+    const play = new Play({ decisionSeconds: 60 });
+    play.poll(1, 0);
+    play.poll(2, 0);
+    play.clock(sec(86)); // 45 s after both dropouts
+    expect(play.after(1).map((e) => [e.participant_id, e.occurred_at, e.metadata.reason])).toEqual([
+      [IDS.p1, at(sec(40)), 'no_heartbeat'],
+      [IDS.p2, at(sec(40)), 'no_heartbeat'],
+    ]);
+    expect(play.outcomes).toEqual({ 1: { kind: 'dropped', reason: 'no_heartbeat' }, 2: { kind: 'dropped', reason: 'no_heartbeat' } });
+  });
+
   it('each player is judged on their own limit when the dropout is detected', () => {
     const early = new Play({ decisionSeconds: 60 });
     early.poll(1, 0);
@@ -544,6 +558,24 @@ describe('both players silent (Q20)', () => {
       ['timeout_excluded', IDS.p1],
       ['timeout_excluded', IDS.p2],
     ]);
+  });
+
+  it('found late, an excluded player stays excluded: no unseen second chance after a second deadline', () => {
+    const play = new Play({ decisionSeconds: 30 });
+    play.poll(1, 0);
+    play.poll(2, 0);
+    play.poll(1, sec(31));
+    play.poll(2, sec(31));
+    play.poll(1, sec(45));
+    play.clock(sec(107)); // 46 s after role 2's second deadline
+    expect(play.after(3).map((e) => [e.event_type, e.participant_id])).toEqual([
+      ['timeout_excluded', IDS.p1],
+      ['timeout_excluded', IDS.p2],
+    ]);
+    expect(play.outcomes).toEqual({
+      1: { kind: 'excluded', reason: 'missed_both_chances' },
+      2: { kind: 'excluded', reason: 'missed_both_chances' },
+    });
   });
 });
 
