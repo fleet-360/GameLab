@@ -39,7 +39,8 @@ jobs:
 
       - run: pnpm typecheck
 
-      - run: pnpm test
+      # pnpm test with coverage: fails if src/engine falls to 95% line coverage or below.
+      - run: pnpm test:coverage
 
       # API smoke test over HTTP against a local PGlite; needs no browser.
       - run: pnpm test:e2e
