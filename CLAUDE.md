@@ -110,7 +110,7 @@ Where these rules leave room, or where the port departs from them, the settled a
 
 - `participants.csv`: participant_id, experiment_id, experiment_title, identifier, window_index, quiz_attempts, quiz_passed, status, completed_interactions, payment_interaction_id, payment_amount, excluded_reason, reason, last_seen_at, created_date
 - `interactions.csv`: interaction_id, experiment_id, interaction_number, is_test, status, mode, window_index, participant1_id, participant1_identifier, participant2_id, participant2_identifier, pair_id, first_mover, initial_action1_index, initial_action1, initial_action2_index, initial_action2, final_action1_index, final_action1, final_action2_index, final_action2, final_payoff1, final_payoff2, change_count, started_at, ended_at, end_reason, participant1_interaction_number, participant1_is_test, participant2_interaction_number, participant2_is_test (the last four because numbering is per participant)
-- `events.csv`: event_id, interaction_id, interaction_number, experiment_id, participant_id, participant_identifier, event_type, action_index, action_label, is_timeout, seen_at, decision_ms, sequence, timestamp
+- `events.csv`: event_id, interaction_id, interaction_number, experiment_id, participant_id, participant_identifier, event_type, action_index, action_label, is_timeout, seen_at, decision_ms, sequence, timestamp, participant_interaction_number, participant_is_test (the last two are the event participant's own number and test or learning flag, empty for start, phase and end; interaction_number stays the interaction-level number)
 - `pair_id` is stable for the same two participants across all their interactions.
 
 Where each column comes from in the schema is in `docs/port-map.md`.

@@ -1,6 +1,6 @@
 # Port map: Base44 to GameLab
 
-This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers. Q19 was revised at the start of stage 1.
+This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers. At the start of stage 1, Q19 was revised and Q4 extended.
 
 It was written in stage 0. Stage 0 also built the schema in `db/migrations` and its runner (`server/migrate.ts`), the database layer (`server/db`), the request pipeline (`server/http.ts`, `server/routes.ts`) and `/api/health`. The engine, the other routes and the frontend port do not exist yet, so their route, handler and file names below are the plan for stages 1 to 6.
 
@@ -410,7 +410,7 @@ event_type keeps its names. 'match' is dropped because nothing writes it.
 
 - **Port.** Three admin routes: `GET /api/admin/experiments/:id/export/{participants|interactions|events}.csv`. Each route checks the admin cookie, runs the lazy sweep so that due timeouts and dropouts appear, then streams one file. The CSV code lives in `server/export`.
 - **Reference.** One exportData call builds all three files as strings (`base44/functions/exportData/entry.ts:16-31`). The browser then saves them (`src/pages/ExperimentStatus.jsx:28-38`).
-- **Columns.** Names and order follow CLAUDE.md. They match the reference builders, plus four new columns at the end of interactions.csv. Draft queries for all three files, run on PGlite against the migrations, return exactly these columns in this order. The "Port source" column below comes from those queries.
+- **Columns.** Names and order follow CLAUDE.md. They match the reference builders, plus four new columns at the end of interactions.csv and two at the end of events.csv (Q4). Draft queries for all three files, run on PGlite against the migrations, return exactly these columns in this order. The "Port source" column below comes from those queries.
 - **Rows.** Each file covers the whole experiment, whatever the status of each row, as in the reference (`base44/functions/exportData/entry.ts:17-19`).
 
 ### participants.csv
@@ -483,7 +483,7 @@ The reference builder is buildEventsCsv (`base44/shared/gameLogic.ts:127-153`).
 |---|---|---|---|
 | event_id | `events.id` | `ev.id` (`base44/shared/gameLogic.ts:143`) | uuid |
 | interaction_id | `events.interaction_id` | `ev.interaction_id` (`base44/shared/gameLogic.ts:143`) | uuid |
-| interaction_number | `interactions.interaction_number`, generated | the interaction's number, empty if missing (`base44/shared/gameLogic.ts:143`) | none; whether to keep the pair-level number is Q4 |
+| interaction_number | `interactions.interaction_number`, generated | the interaction's number, empty if missing (`base44/shared/gameLogic.ts:143`) | none: it keeps the interaction-level number, the lower of the two (Q4); the participant's own number is participant_interaction_number |
 | experiment_id | `events.experiment_id` | `ev.experiment_id`, empty if missing (`base44/shared/gameLogic.ts:143`) | never empty |
 | participant_id | `events.participant_id` | `ev.participant_id`, empty if missing (`base44/shared/gameLogic.ts:144`) | none; empty for start, phase and end |
 | participant_identifier | `participants.identifier` (left join) | `p.identifier`, empty if missing (`base44/shared/gameLogic.ts:144`) | lowercased |
@@ -495,6 +495,8 @@ The reference builder is buildEventsCsv (`base44/shared/gameLogic.ts:127-153`).
 | decision_ms | `events.decision_ms` | `ev.metadata.decision_ms`, empty if missing (`base44/shared/gameLogic.ts:148`) | present on every decision event |
 | sequence | `events.sequence` | `ev.sequence`, 0 if missing (`base44/shared/gameLogic.ts:149`) | unique per interaction (`events_sequence_unique`); the reference also started at 1 (`base44/shared/matchmaking.ts:136`) but did not enforce it |
 | timestamp | `events.occurred_at` | `ev.timestamp` (`base44/shared/gameLogic.ts:149`) | none; for a timeout it is still the moment the deadline passed (`base44/shared/roundLogic.ts:411`, `:438`, `:468`) |
+| participant_interaction_number | `interactions.participant1_interaction_number` or `participant2_interaction_number`, from the side that `events.participant_id` names; empty when it is null | none | new (Q4, stage 1): the event participant's own number, which differs from interaction_number for the further-along player of a mixed-stage pair; empty for start, phase and end |
+| participant_is_test | `interactions.participant1_is_test` or `participant2_is_test`, from the same side; empty when `events.participant_id` is null | none | new (Q4, stage 1): `test` or `learning`, the event participant's own flag; empty for start, phase and end |
 
 How seen_at changes:
 
@@ -518,7 +520,7 @@ How seen_at changes:
 | Formula guard | None | Text cells only; never numbers, because payoffs can be negative |
 | Row order | Whatever Base44 returns: `filter()` gets no sort (`base44/functions/exportData/entry.ts:17-19`), and no builder sorts rows; unknown from the export | participants by created_at, then id; interactions by started_at, then id; events by their interaction's started_at, then interaction id, then sequence |
 | Row limit | None passed (`base44/functions/exportData/entry.ts:17-19`); the SDK's default page size is unknown from the export, so large experiments may have been cut short | None |
-| Booleans | is_test: `test` for true, `learning` for false (`base44/shared/gameLogic.ts:111`). quiz_passed and is_timeout: `true` or `false`, lowercase (`base44/shared/gameLogic.ts:173`, `:147`) | The same strings. participant1_is_test and participant2_is_test use `test` or `learning`, like is_test |
+| Booleans | is_test: `test` for true, `learning` for false (`base44/shared/gameLogic.ts:111`). quiz_passed and is_timeout: `true` or `false`, lowercase (`base44/shared/gameLogic.ts:173`, `:147`) | The same strings. participant1_is_test, participant2_is_test and events.csv participant_is_test use `test` or `learning`, like is_test |
 | Numbers | `String(n)` (`base44/shared/gameLogic.ts:61`): `.` as decimal point, no thousands separator, no trailing zeros (`0.4`), `-` for negatives. Payment is rounded to 2 decimals first (`base44/shared/gameLogic.ts:40`) | The same. Postgres drivers return numeric values as text (PGlite gives `0.40` for 0.4 in numeric(10,2)), so the writer converts them through Number first |
 | Times | Stored strings. The functions write them with `toISOString()` (`base44/shared/roundLogic.ts:14-16`, `base44/shared/matchmaking.ts:84`), for example `2026-03-01T09:30:00.000Z`. created_date is in Base44's own format, unknown from the export | ISO 8601 UTC with milliseconds, in the same `toISOString()` shape, created_date included. Times come from the database clock, not the function's. Postgres's text form (`2026-03-01 09:30:00.123+00`) must not reach the file |
 | File names | `<experiment title>_interactions.csv`, `_events.csv` and `_participants.csv`, saved 500 ms apart (`src/pages/ExperimentStatus.jsx:36-38`) | The same names, sent in Content-Disposition with RFC 5987 encoding (`filename*=UTF-8''...`), because titles are Hebrew |
@@ -2039,14 +2041,14 @@ These break no numbered rule.
 
 ## Open questions
 
-All 24 questions were settled at the end of stage 0, each as proposed. Q19 was revised at the start of stage 1. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code.
+All 24 questions were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
 | Q1 | No deadline for an initial decision never received? | 3, 7 | Yes |
 | Q2 | Drop after 40 s without a heartbeat, in both phases, before the deadline? | 7 | Yes |
 | Q3 | Uniform random matching with no stage preference? | 8 | Yes |
-| Q4 | events.csv keeps the interaction-level number? | 8 | Yes |
+| Q4 | events.csv keeps the interaction-level number? | 8 | Yes; at stage 1, two columns added for the event participant's own number and flag |
 | Q5 | left_while_waiting shown only in `reason`? | 9 | Yes |
 | Q6 | Closed stops matching, save keeps status, settings freeze? | none | Yes |
 | Q7 | Signed token in localStorage under the same key? | 12, 14 | Yes, with shared-computer safeguards |
@@ -2099,6 +2101,7 @@ Should `events.csv` `interaction_number` keep the reference's interaction-level 
 - Rules: 8 and the export columns.
 - Proposal: yes. It comes from the generated `interactions.interaction_number` (`db/migrations/0004_interactions.sql:25-29`), and `interactions.csv` carries each side's own number.
 - If no: each event takes its participant's own number. `start`, `phase` and `end` events have no participant, so they keep the lower number. Under the current proposal, a mixed-stage pair can label a participant's test-interaction decisions as interaction 1.
+- Extended at the start of stage 1: `interaction_number` keeps the interaction-level number, and two columns at the end of `events.csv` carry the event participant's own number and flag: `participant_interaction_number` and `participant_is_test` (`test` or `learning`), empty for `start`, `phase` and `end`. Without them, an analyst reading `events.csv` alone sees the lower of the two numbers on a participant's test interaction. Both come from the interaction row's side for that participant (`db/migrations/0004_interactions.sql:19-24`), so the schema needs no change.
 
 ### Q5: excluded_reason in participants.csv
 
