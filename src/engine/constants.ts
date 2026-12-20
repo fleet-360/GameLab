@@ -27,7 +27,11 @@ export const MAX_ACTIONS = 4;
 export const MAX_PAYOFF_POINTS = 100_000;
 export const PAYOFF_DECIMALS = 2;
 
-/** Conversion rates (Q28): shekels per point, above 0, at most 100, with at most 6 decimal places. */
+/**
+ * Conversion rates (Q28): shekels per point, at least 0.001 as the reference's entity schemas
+ * require, at most 100, with at most 6 decimal places.
+ */
+export const MIN_CONVERSION = 0.001;
 export const MAX_CONVERSION = 100;
 export const CONVERSION_DECIMALS = 6;
 

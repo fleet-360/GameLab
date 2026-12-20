@@ -2,8 +2,9 @@
  * Game validation for the editor and the server, with one error per field. Ported from the
  * reference's gameError (src/components/lab/gameHelpers.js:6-14), which stops at the first problem
  * and returns one sentence. Adds the checks the schema leaves to the engine (one payoff cell per
- * action pair, numeric payoffs: db/migrations/0001_games.sql), the limits the reference editor
- * enforced only in the browser (2-4 actions, 2-6 answers, 20 questions), Q10 and the ranges of Q28.
+ * action pair, numeric payoffs: db/migrations/0001_games.sql), the reference editor's limits (2-4
+ * actions, which its entity schema also declares; 2-6 answers and 20 questions, only in the
+ * browser), Q10 and the ranges of Q28, with the reference schemas' conversion minimum.
  * Refuses text Postgres cannot store, so a save the validation passes never fails in the database.
  */
 import {
@@ -14,6 +15,7 @@ import {
   MAX_QUESTION_OPTIONS,
   MAX_QUESTIONS,
   MIN_ACTIONS,
+  MIN_CONVERSION,
   MIN_QUESTION_OPTIONS,
   PAYOFF_DECIMALS,
 } from './constants.js';
@@ -83,7 +85,8 @@ export const VALIDATION_TEXT = {
   payoff_too_precise: 'אפשר להזין עד שתי ספרות אחרי הנקודה העשרונית.',
   payoff_duplicate: 'לכל שילוב פעולות צריכה להיות שורת תשלום אחת בלבד.',
   payoff_unknown_action: 'שורת התשלום מתייחסת לפעולה שאינה קיימת.',
-  conversion_positive: 'יחס ההמרה חייב להיות גדול מאפס.',
+  conversion_not_a_number: 'יש להזין מספר ביחס ההמרה.',
+  conversion_too_low: `יחס ההמרה צריך להיות לפחות ${MIN_CONVERSION} ₪ לנקודה.`,
   conversion_too_high: `יחס ההמרה יכול להיות לכל היותר ${MAX_CONVERSION} ₪ לנקודה.`,
   conversion_too_precise: `יחס ההמרה יכול לכלול עד ${CONVERSION_DECIMALS} ספרות אחרי הנקודה העשרונית.`,
   instructions_required: 'לפני הגשה לאישור יש להוסיף הוראות למשתתפים.',
@@ -216,20 +219,20 @@ function isActionIndex(value: unknown): value is number {
 }
 
 /**
- * Shekels per point (Q28): above 0, at most MAX_CONVERSION, at most 6 decimals. A JSON number, or
- * plain decimal text as a numeric column returns it.
+ * Shekels per point (Q28): from MIN_CONVERSION, the reference's minimum, to MAX_CONVERSION, with at
+ * most 6 decimals. A JSON number, or plain decimal text as a numeric column returns it.
  */
 function conversionText(value: unknown, fail: Fail): string {
   const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
   const number = typeof value === 'number' ? value : isPlainDecimal(text, Number.POSITIVE_INFINITY, true) ? Number(text) : Number.NaN;
   if (!Number.isFinite(number)) {
-    fail('conversion', 'not_a_number', VALIDATION_TEXT.conversion_positive);
-  } else if (number <= 0) {
-    fail('conversion', 'out_of_range', VALIDATION_TEXT.conversion_positive);
+    fail('conversion', 'not_a_number', VALIDATION_TEXT.conversion_not_a_number);
+  } else if (number < MIN_CONVERSION) {
+    fail('conversion', 'out_of_range', VALIDATION_TEXT.conversion_too_low);
   } else if (number > MAX_CONVERSION) {
     fail('conversion', 'out_of_range', VALIDATION_TEXT.conversion_too_high);
   } else if (!isPlainDecimal(text, CONVERSION_DECIMALS)) {
-    // Also a number whose shortest form needs an exponent (below 0.000001) or carries float noise.
+    // Also a number that carries float noise, such as 0.1 + 0.2.
     fail('conversion', 'too_precise', VALIDATION_TEXT.conversion_too_precise);
   }
   return text;

@@ -60,7 +60,7 @@ describe('a valid game', () => {
 
   it('accepts a 3x4 game with negative and fractional payoffs, and a conversion as text', () => {
     const payoffs = [0, 1, 2].flatMap((a1) => [0, 1, 2, 3].map((a2) => ({ a1, a2, p1: -a1 - 0.25, p2: a2 })));
-    expect(errors(game({ actions1: ['א', 'ב', 'ג'], actions2: ['1', '2', '3', '4'], payoffs, conversion: ' 0.000001 ' }))).toEqual([]);
+    expect(errors(game({ actions1: ['א', 'ב', 'ג'], actions2: ['1', '2', '3', '4'], payoffs, conversion: ' 0.001234 ' }))).toEqual([]);
   });
 
   it('accepts the payoff bounds themselves', () => {
@@ -190,17 +190,28 @@ describe('field errors', () => {
     ]);
   });
 
-  it('conversion: above 0, at most 100 shekels per point, at most 6 decimals (Q28)', () => {
+  it('conversion: from 0.001 to 100 shekels per point, at most 6 decimals (Q28)', () => {
+    expect(errors(game({ conversion: 0.001 }))).toEqual([]);
+    expect(errors(game({ conversion: '0.001000' }))).toEqual([]);
+    expect(errors(game({ conversion: 0.000999 }))).toEqual([['conversion', 'out_of_range']]);
+    expect(errors(game({ conversion: '0.0005' }))).toEqual([['conversion', 'out_of_range']]);
     expect(errors(game({ conversion: 0 }))).toEqual([['conversion', 'out_of_range']]);
     expect(errors(game({ conversion: -0.5 }))).toEqual([['conversion', 'out_of_range']]);
     expect(errors(game({ conversion: '-0.5' }))).toEqual([['conversion', 'out_of_range']]);
     expect(errors(game({ conversion: 100.5 }))).toEqual([['conversion', 'out_of_range']]);
-    expect(errors(game({ conversion: 0.0000001 }))).toEqual([['conversion', 'too_precise']]);
+    expect(errors(game({ conversion: 0.0000001 }))).toEqual([['conversion', 'out_of_range']]);
+    expect(errors(game({ conversion: '0.0012345' }))).toEqual([['conversion', 'too_precise']]);
     expect(errors(game({ conversion: '0.1234567' }))).toEqual([['conversion', 'too_precise']]);
     expect(errors(game({ conversion: 0.1 + 0.2 }))).toEqual([['conversion', 'too_precise']]);
     for (const conversion of ['abc', '1e2', '', undefined, null, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(errors(game({ conversion }))).toEqual([['conversion', 'not_a_number']]);
     }
+    const messages = (conversion: unknown): string[] => {
+      const result = validateGame(game({ conversion }), 'save');
+      return result.ok ? [] : result.errors.map((e) => e.message);
+    };
+    expect(messages('0.0009')).toEqual([VALIDATION_TEXT.conversion_too_low]);
+    expect(messages('abc')).toEqual([VALIDATION_TEXT.conversion_not_a_number]);
   });
 
   it('questions: text, at least two answers, a correct answer among them', () => {

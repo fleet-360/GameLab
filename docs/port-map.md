@@ -749,7 +749,7 @@ Port:
   - 1-3 windows; each closes after it opens; no overlap; session end not before join close (default: join close + 60 min, Q9)
   - `decision_seconds` 5-3600
   - `learning_interactions` 1-5
-  - `conversion` above 0
+  - `conversion` from 0.001 to 100 shekels per point, with at most 6 decimals (Q28)
   - `participant_cap` at least 2
   - a non-blank identifier label
 - Atomicity: the experiment and its window rows are written in one transaction.
@@ -1250,9 +1250,9 @@ Every place where the engine behaves differently from `base44/shared`, from the 
 | Maximum payouts: the highest p1, p2 and p1 + p2, of any sign, formatted with `Intl.NumberFormat` (`src/components/lab/PayoffTable.jsx:6`, `src/components/lab/gameHelpers.js:4`) | A negative payoff counts as 0; amounts are rounded exactly to agorot | Q13, Q29, Q31 |
 | Validation stops at the first error and returns one sentence (`src/components/lab/gameHelpers.js:6-14`) | Every error, each with its field path, a code and a Hebrew text | Stage 2's editor |
 | A payoff is anything `Number()` reads; a missing cell becomes 0/0 and is saved so (`src/components/lab/gameHelpers.js:3`, `:10`, `:15`) | JSON numbers within ±100,000 with at most 2 decimals; a missing, repeated or unknown cell is an error | Q28 |
-| A conversion rate is any positive value `Number()` reads (`src/components/lab/gameHelpers.js:9`) | Above 0, at most 100, with at most 6 decimals | Q28 |
+| The entity schemas set a conversion minimum of 0.001 (`base44/entities/Game.jsonc:62-66`, `base44/entities/Experiment.jsonc:34-37`), but the game editor's own check is only above 0 (`src/components/lab/gameHelpers.js:9`) | From 0.001 to 100, with at most 6 decimals, checked on the server | Q28 |
 | Instructions count as written once tags are stripped, so `&nbsp;` alone counts (`src/components/lab/gameHelpers.js:12`) | `&nbsp;` and white space alone count as empty | Rule 10 |
-| No question is needed; 2-4 actions, 2-6 answers and 20 questions are limits of the browser only (`src/components/lab/gameHelpers.js:11`, `src/components/lab/GameBasics.jsx:7`, `src/components/lab/QuestionsEditor.jsx:5`) | At least one question to submit; the same limits, checked on the server | Q10 |
+| No question is needed (`src/components/lab/gameHelpers.js:11`). The entity schema and the editor allow 2-4 actions (`base44/entities/Game.jsonc:25-26`, `:33-34`, `src/components/lab/GameBasics.jsx:7`); only the editor limits answers to 2-6 and questions to 20 (`src/components/lab/QuestionsEditor.jsx:5`) | At least one question to submit; the same limits, checked on the server | Q10 |
 | The test interaction is the one with the interaction's flag; learning ones come in the order read; with none of either it falls back or pays 0 (`base44/shared/gameLogic.ts:27-39`) | The participant's own flag; learning ones ordered by the participant's own number; exactly one completed test interaction and at least one learning one are required | Rule 8, Q32 |
 | `Math.round(x × 100) / 100` in floating point, with no floor (`base44/shared/gameLogic.ts:40`) | Exact decimal arithmetic, half away from zero, floored at 0 | Q13, Q31 |
 
@@ -2418,9 +2418,9 @@ When one player's limit ends the interaction, which of the other player's passed
 ### Q28: Ranges for payoffs and conversion rates
 
 What values can a payoff cell and a conversion rate take?
-- Reference: any finite number for either, and a conversion above 0, checked only in the browser (`src/components/lab/gameHelpers.js:9-10`).
+- Reference: a payoff is any finite number (`src/components/lab/gameHelpers.js:10`). Both entity schemas set a conversion minimum of 0.001 (`base44/entities/Game.jsonc:62-66`, `base44/entities/Experiment.jsonc:34-37`), and the experiment form refuses a lower value in the browser (`src/components/lab/ExperimentSettings.jsx:5`). The game editor's own check is only above 0 (`src/components/lab/gameHelpers.js:9`).
 - Rule: 11, with Q13.
-- Proposal: a payoff cell is a number from −100,000 to 100,000 points with at most 2 decimal places. A conversion rate is above 0 and at most 100 shekels per point, with at most 6 decimal places. The schema stores both as `numeric` and checks only that a conversion is above 0 (`db/migrations/0001_games.sql`, `db/migrations/0002_experiments.sql`). The bounds keep every product and sum exact and short in the export, and stop a slip of the keyboard, such as an extra zero, from reaching an approved game. Stage 2 applies the conversion bounds to `experiments.conversion` too.
+- Proposal: a payoff cell is a number from −100,000 to 100,000 points with at most 2 decimal places. A conversion rate is from 0.001, the reference's minimum, to 100 shekels per point, with at most 6 decimal places. The schema stores both as `numeric` and checks only that a conversion is above 0 (`db/migrations/0001_games.sql`, `db/migrations/0002_experiments.sql`). The bounds keep every product and sum exact and short in the export, and stop a slip of the keyboard, such as an extra zero, from reaching an approved game. Stage 2 applies the conversion bounds to `experiments.conversion` too.
 - If no: give other bounds. With none, the engine still computes exactly, but long decimals reach the export as typed.
 
 ### Q29: Maximum payouts with negative payoffs
