@@ -1708,7 +1708,7 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 
 - Texts are keyed by code:
   - `quiz_failed`, `no_heartbeat` and `turn_not_seen` use the texts in `base44/functions/lobbyJoin/entry.ts:17-18,20`;
-  - `left_while_waiting` uses the text Q37 proposes, because the reference's (`base44/functions/lobbyJoin/entry.ts:21`) speaks only of a lost connection;
+  - `left_while_waiting` uses Q37's text, because the reference's (`base44/functions/lobbyJoin/entry.ts:21`) speaks only of a lost connection;
   - `missed_both_chances` uses the text at `base44/shared/roundLogic.ts:444`.
 - `test_cleanup` and `dropout` (`base44/functions/lobbyJoin/entry.ts:16,19`) have no port code, so their texts go.
 - An unknown code falls back to 'לא ניתן להמשיך בניסוי.' (`src/pages/JoinExperiment.jsx:127`).
@@ -2162,7 +2162,7 @@ These break no numbered rule.
 
 ## Open questions
 
-Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Questions from stage 3 on start at Q37; Q37-Q39 came up in stage 3. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Q37-Q39 came up in stage 3 and were settled as proposed at the start of stage 4. Questions from stage 4 on start at Q40. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2202,9 +2202,9 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q34 | Participant cap from 2 to 1000? | 16 | Yes |
 | Q35 | The seed inserts the example games approved? | none | Yes |
 | Q36 | Serve the Heebo font from the app, not from Google Fonts? | none | Yes; done in stage 3 |
-| Q37 | One text for `left_while_waiting` that covers both of rule 9's causes, silence and the session's end? | 9 | Open; the code follows the proposal (yes) |
-| Q38 | A participant who never passes the quiz stays `entering`, and one who passes after the session end is dropped at their first lobby call? | 9, 10; participants.csv `status` | Open; the code follows the proposal (yes) |
-| Q39 | The forget button tells the server nothing, so a forgotten waiting participant stays in the pool until their heartbeat is 30 s old? | 7, 8 | Open; the code follows the proposal (yes) |
+| Q37 | One text for `left_while_waiting` that covers both of rule 9's causes, silence and the session's end? | 9 | Yes |
+| Q38 | A participant who never passes the quiz stays `entering`, and one who passes after the session end is dropped at their first lobby call? | 9, 10; participants.csv `status` | Yes |
+| Q39 | The forget button tells the server nothing, so a forgotten waiting participant stays in the pool until their heartbeat is 30 s old? | 7, 8 | Yes |
 
 ### Q1: Initial decision never received
 
@@ -2516,7 +2516,7 @@ Should the app serve its font itself?
 What does a participant dropped while waiting read?
 - Reference: 'לא הייתם מחוברים בזמן שהמתנתם לשידוך' (`base44/functions/lobbyJoin/entry.ts:21`), written for the silence alone.
 - Rule: 9, whose `left_while_waiting` has two causes: 5 minutes without a heartbeat, and still waiting after the window's session end. A participant who waited, connected, until the session ended would read that they were not connected.
-- Proposal: one code, as rule 9 names it, so the exports keep one value, with a text that covers both causes: 'ההמתנה לשידוך הסתיימה: לא הייתם מחוברים כמה דקות, או שזמן המפגש הסתיים.' The join page uses it now.
+- Proposal: one code, as rule 9 names it, so the exports keep one value, with a text that covers both causes: 'ההמתנה לשידוך הסתיימה: לא הייתם מחוברים כמה דקות, או שזמן המפגש הסתיים.' The join page uses it since stage 3.
 - If no: the reference's text stays; or the two causes get two codes, which adds a value to the reason columns of participants.csv.
 
 ### Q38: Participants who never pass the quiz
