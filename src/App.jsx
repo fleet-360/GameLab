@@ -24,7 +24,7 @@ const loading = <div className="page-loading" dir="rtl">טוען…</div>;
 export default function App() {
   return (
     <QueryClientProvider client={queryClientInstance}>
-      <Router>
+      <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <ScrollToTop />
         <Routes>
           <Route path="/admin-login" element={<AdminLogin />} />
