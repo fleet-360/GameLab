@@ -23,8 +23,10 @@ const FULL_TEXT = 'הניסוי מלא כרגע, נסו שוב בעוד כמה �
 
 // The join page's state, from the server (Q15, Q33): which screen it shows before anyone joins.
 const PUBLIC_PHASE = { open: 'form', full: 'full', upcoming: 'upcoming', over: 'over', closed: 'closed' };
-// Outside a window and when full, the page checks again every 5 seconds.
+// Outside a window, when full and when closed, the page checks again every 5 seconds: a window
+// opens, a place frees, or the researcher reopens the experiment or adds a window.
 const PUBLIC_RECHECK_MS = 5000;
+const RECHECKED_PHASES = new Set(['upcoming', 'full', 'closed', 'over']);
 // The instructions and quiz screens call the session every minute: a heartbeat (Q14).
 const SESSION_HEARTBEAT_MS = 60000;
 
@@ -115,9 +117,9 @@ export default function JoinExperiment() {
     return () => { cancelled = true; };
   }, [experimentId, key, restarts, applySession, showPublic]);
 
-  // Outside a window and while full: check again, one request at a time.
+  // Outside a window, while full and while closed: check again, one request at a time.
   useEffect(() => {
-    if (phase !== 'upcoming' && phase !== 'full') return undefined;
+    if (!RECHECKED_PHASES.has(phase)) return undefined;
     let stopped = false;
     let timer = null;
     const check = async () => {

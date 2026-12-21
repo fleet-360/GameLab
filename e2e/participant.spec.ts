@@ -151,6 +151,18 @@ test('the identifier form appears by itself when the window opens', async ({ pag
   await expect(page.getByLabel(LABEL)).toBeVisible({ timeout: 15_000 });
 });
 
+test('a closed experiment says so, and the form returns when it reopens', async ({ page }) => {
+  const { id } = await createExperiment();
+  const setStatus = async (status: string) =>
+    expect((await admin.patch(`/api/admin/experiments/${id}/status`, { data: { status } })).status()).toBe(200);
+  await setStatus('closed');
+  await page.goto(joinUrl(id));
+  await expect(page.getByRole('heading', { name: 'הניסוי סגור' })).toBeVisible();
+  await expect(page.getByText('ההשתתפות בניסוי זה אינה פתוחה כעת.')).toBeVisible();
+  await setStatus('active');
+  await expect(page.getByLabel(LABEL)).toBeVisible({ timeout: 10_000 });
+});
+
 test('a duplicate identifier is refused, whatever its letter case and spaces (rule 12)', async ({ page }) => {
   const { id } = await createExperiment();
   await joinByApi(id, 'dup-7');
