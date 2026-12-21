@@ -100,6 +100,9 @@ for (const bots of sizes) {
       `${sum((r) => r.events)} events · ${sum((r) => r.calls)} game calls replayed · ${sum((r) => r.sweeps)} sweep changes · ` +
       `${sum((r) => r.ties)} same-millisecond transactions · ${Math.round(sum((r) => r.seconds) / Math.max(1, done.length))} s a run`,
   );
+  const behaviour: Record<string, number> = {};
+  for (const r of done) for (const [what, count] of Object.entries(r.behaviour)) behaviour[what] = (behaviour[what] ?? 0) + count;
+  console.log(`  the bots: ${outcomeText(behaviour)}`);
 }
 const paid = results.filter((result): result is RunSummary => 'problems' in result);
 const test = paid.reduce((total, r) => total + r.payments.test, 0);

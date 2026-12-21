@@ -30,8 +30,8 @@ export interface Behaviour {
   refresh: number;
   /** Per decision: no decision, so its time runs out. */
   timeout: number;
-  /** The time a decision takes; past the decision time it races the deadline. */
-  decideSeconds: [number, number];
+  /** The time a decision takes, as a share of the decision time; past 1 the click comes after the deadline. */
+  decideShare: [number, number];
   /** Per decision: a stale click first (an old version, the other chance or an earlier interaction). */
   staleClick: number;
   /** Per decision: the same click sent twice at once, as a double click before the buttons lock. */
@@ -51,7 +51,7 @@ export const DEFAULT_BEHAVIOUR: Behaviour = {
   closedSeconds: [3, 50],
   refresh: 0.01,
   timeout: 0.1,
-  decideSeconds: [0.2, 5.6],
+  decideShare: [0.03, 1.1],
   staleClick: 0.05,
   doubleClick: 0.05,
   keep: 0.55,
@@ -77,6 +77,8 @@ const FINAL: ReadonlySet<string> = new Set(['done', 'excluded', 'dropped']);
 export class Bot {
   readonly calls: CallRecord[] = [];
   readonly problems: string[] = [];
+  /** How often each behaviour happened, for the run's summary. */
+  readonly did: Record<string, number> = {};
   joined = false;
   status: ParticipantStatus | null = null;
   activity: Activity = 'starting';
@@ -144,12 +146,14 @@ export class Bot {
     // The instructions, then the comprehension check (rule 10).
     await this.pause(this.between([0.2, 2]) * 1000);
     if (this.chance(this.behaviour.leaveWhileEntering)) {
+      this.count('left_before_check');
       this.activity = 'gone';
       return;
     }
     const failOnce = this.chance(this.behaviour.quizFailOnce);
     const failTwice = failOnce && this.chance(this.behaviour.quizFailTwice);
     for (const wrong of [failOnce, failTwice]) {
+      if (wrong) this.count('wrong_check_answers');
       const reply = await send<QuizReply>(this.base, 'POST', '/api/participant/quiz', {
         token: this.token,
         body: { answers: wrong ? this.answers.wrong : this.answers.correct },
@@ -176,6 +180,10 @@ export class Bot {
     return this.activity === 'gone';
   }
 
+  private count(what: string): void {
+    this.did[what] = (this.did[what] ?? 0) + 1;
+  }
+
   /** A refresh: the page calls the session again, and resumes from the status. */
   private async refresh(): Promise<void> {
     const reply = await send<ParticipantSession>(this.base, 'GET', '/api/participant/session', { token: this.token });
@@ -185,9 +193,14 @@ export class Bot {
 
   /** Maybe the tab closes now: for good (true), or for a while, then it reloads. Or a refresh. */
   private async maybeLeave(): Promise<boolean> {
-    if (this.chance(this.behaviour.refresh)) await this.refresh();
+    if (this.chance(this.behaviour.refresh)) {
+      this.count('refreshes');
+      await this.refresh();
+    }
     if (!this.chance(this.behaviour.closeTab)) return false;
+    this.count('closed_tabs');
     if (!this.chance(this.behaviour.reopenShare)) {
+      this.count('closed_for_good');
       this.activity = 'gone';
       return true;
     }
@@ -271,7 +284,10 @@ export class Bot {
       const key = `${view.interactionId}:${decision.deadline}`;
       if (planKey !== key) {
         planKey = key;
-        actAt = this.chance(this.behaviour.timeout) ? null : Date.now() + this.between(this.behaviour.decideSeconds) * 1000;
+        actAt = this.chance(this.behaviour.timeout) ? null : Date.now() + this.between(this.behaviour.decideShare) * view.decisionSeconds * 1000;
+        this.count('decisions');
+        if (actAt === null) this.count('let_time_run_out');
+        else if (actAt > Date.parse(decision.deadline)) this.count('clicks_after_deadline');
       }
       const cadence = this.jitter(5000);
       if (actAt === null || actAt - Date.now() > cadence) {
@@ -302,8 +318,12 @@ export class Bot {
       const other = (current + 1 + Math.floor(this.random() * (count - 1))) % count;
       body = { ...base, kind: 'change', actionIndex: this.chance(0.15) ? current : other, version: view.version };
     }
-    if (this.chance(this.behaviour.staleClick)) await this.action(this.stale(body));
+    if (this.chance(this.behaviour.staleClick)) {
+      this.count('stale_clicks');
+      await this.action(this.stale(body));
+    }
     if (this.chance(this.behaviour.doubleClick)) {
+      this.count('double_clicks');
       const replies = (await Promise.all([this.action(body), this.action(body)])).filter((r): r is GameReply => r !== null);
       return replies.sort((a, b) => b.view.version - a.view.version)[0] ?? null;
     }

@@ -19,6 +19,8 @@ export interface RunReport {
   ties: number;
   sweeps: number;
   calls: number;
+  /** How often the bots did each thing (Bot.did), summed. */
+  behaviour: Record<string, number>;
 }
 
 interface ParticipantRow {
@@ -60,7 +62,11 @@ export async function checkRun(pool: pg.Pool, experimentId: string, bots: readon
     ties: 0,
     sweeps: 0,
     calls: 0,
+    behaviour: {},
   };
+  for (const bot of bots) {
+    for (const [what, count] of Object.entries(bot.did)) report.behaviour[what] = (report.behaviour[what] ?? 0) + count;
+  }
 
   const experiment = (
     await pool.query<ExperimentRow>(
