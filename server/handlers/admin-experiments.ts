@@ -20,6 +20,7 @@ import type {
   FieldProblem,
 } from '../../src/lib/api-types.js';
 import type { Queryable, Tx } from '../db/index.js';
+import { lockExperiment } from '../participants.js';
 import { BAD_ID, failure, idSchema, invalid, iso, parseBody, pathId } from './admin-common.js';
 import type { AdminHandler, HandlerResult } from './types.js';
 
@@ -290,8 +291,10 @@ export const updateExperiment: AdminHandler = async (input, { db }) => {
   const data = body.data;
 
   return db.transaction(async (tx) => {
-    // FOR UPDATE conflicts with the key-share lock a joining participant's foreign key takes, so a
-    // join and this save run one after the other, and the count below sees every committed join.
+    // The experiment's advisory lock first, as joins and matches take it (CLAUDE.md lock order): a
+    // join and this save run one after the other, so the count below sees every committed join,
+    // and a window is never removed while a join into it is under way.
+    await lockExperiment(tx, id);
     const locked = await tx.query<StoredExperiment>(
       `SELECT game_id, mode, decision_seconds, learning_interactions, conversion FROM experiments WHERE id = $1 FOR UPDATE`,
       [id],
@@ -400,6 +403,8 @@ export const setExperimentStatus: AdminHandler = async (input, { db }) => {
   const body = parseBody(StatusBody, input.body);
   if (!body.ok) return body.result;
   return db.transaction(async (tx) => {
+    // Under the lock joins and matches take: none that read the old status commits after this (Q6).
+    await lockExperiment(tx, id);
     const { rows } = await tx.query(`UPDATE experiments SET status = $2 WHERE id = $1 RETURNING id`, [id, body.data.status]);
     if (rows.length === 0) return notFound();
     return { status: 200, body: { experiment: await mustReadExperiment(tx, id) } };
