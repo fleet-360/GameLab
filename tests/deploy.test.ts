@@ -3,6 +3,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import ignore from 'ignore';
 import { describe, expect, it } from 'vitest';
+import { routes } from '../server/routes.js';
 
 const root = new URL('../', import.meta.url);
 
@@ -14,36 +15,85 @@ async function filesUnder(dir: string): Promise<string[]> {
     .map((file) => file.slice(file.lastIndexOf(`/${dir}/`) + 1));
 }
 
+interface Rewrite {
+  readonly source: string;
+  readonly destination: string;
+}
+
+interface VercelConfig {
+  readonly framework: unknown;
+  readonly outputDirectory: unknown;
+  readonly functions: unknown;
+  readonly rewrites: readonly Rewrite[];
+}
+
+const readConfig = async () => JSON.parse(await readFile(new URL('vercel.json', root), 'utf8')) as VercelConfig;
+
+/** A rewrite source as Vercel reads it (path-to-regexp): :name* is any number of segments. */
+function sourcePattern(source: string): RegExp {
+  const body = source.replace(/\/:\w+\*/g, '(?:/.*)?').replace(/:\w+/g, '[^/]+');
+  return new RegExp('^' + body + '$');
+}
+
 describe('vercel.json', () => {
-  it('serves public/ with the Other preset until the frontend lands', async () => {
-    const config = JSON.parse(await readFile(new URL('vercel.json', root), 'utf8')) as Record<string, unknown>;
-    // With the vite devDependency Vercel would pick the Vite preset, whose build fails without
-    // index.html; without public/ the Other preset would serve the repo root.
-    expect(config.framework).toBeNull();
-    expect(config.outputDirectory).toBe('public');
+  it('builds the frontend with the Vite preset into dist/', async () => {
+    const config = await readConfig();
+    expect(config.framework).toBe('vite');
+    expect(config.outputDirectory).toBe('dist');
     // Well above the database budget (5 s to connect, 10 s per statement), so a slow request ends
     // in a database error and a JSON answer, not in Vercel's timeout.
     expect(config.functions).toEqual({ 'api/*.ts': { maxDuration: 30 } });
-    expect(await filesUnder('public')).toEqual(['public/robots.txt']);
+    // Vite copies public/ into dist/.
+    expect((await filesUnder('public')).sort()).toEqual(['public/favicon.svg', 'public/robots.txt']);
+  });
+
+  it('sends every admin path to api/admin.ts, and every other page to the frontend', async () => {
+    const { rewrites } = await readConfig();
+    expect(rewrites).toEqual([
+      { source: '/api/admin/:path*', destination: '/api/admin' },
+      { source: '/((?!api/).*)', destination: '/index.html' },
+    ]);
+    const toAdmin = sourcePattern(rewrites[0]?.source ?? '');
+    const toPage = sourcePattern(rewrites[1]?.source ?? '');
+    const adminPaths = routes.filter((r) => r.group === 'admin').map((r) => r.path.replace(/:\w+/g, 'x'));
+    expect(adminPaths.length).toBeGreaterThan(10);
+    for (const path of adminPaths) {
+      expect(toAdmin.test(path), path).toBe(true);
+      expect(toPage.test(path), path).toBe(false);
+    }
+    // Deep links load the app; an unknown API path stays an API 404, never the page.
+    for (const page of ['/', '/games/new', '/experiments/abc/status', '/join/abc', '/admin-login']) {
+      expect(toPage.test(page), page).toBe(true);
+    }
+    for (const path of ['/api/health', '/api/participant/state', '/api/nothing']) {
+      expect(toPage.test(path), path).toBe(false);
+    }
   });
 });
 
 describe('.vercelignore', () => {
   const matcher = async () => ignore().add(await readFile(new URL('.vercelignore', root), 'utf8'));
 
-  it('uploads every file under api/, server/ and public/, and the root files a build needs', async () => {
+  it('uploads api/, server/, src/, public/ and the root files the functions and the build need', async () => {
     const ig = await matcher();
     const needed = [
       ...(await filesUnder('api')),
       ...(await filesUnder('server')),
+      ...(await filesUnder('src')),
       ...(await filesUnder('public')),
       'package.json',
       'pnpm-lock.yaml',
       'pnpm-workspace.yaml',
       'tsconfig.json',
       'vercel.json',
+      'index.html',
+      'vite.config.ts',
+      'tailwind.config.js',
+      'postcss.config.js',
     ];
     expect(needed).toContain('server/db/neon.ts');
+    expect(needed).toContain('src/engine/index.ts');
+    expect(needed).toContain('src/tsconfig.json');
     expect(needed.filter((file) => ig.ignores(file))).toEqual([]);
   });
 
@@ -73,6 +123,7 @@ describe('.vercelignore', () => {
       'devapi.log',
       'test-results/run/trace.zip',
       'coverage/index.html',
+      'dist/index.html',
     ].filter((file) => !ig.ignores(file));
     expect(kept).toEqual([]);
   });
