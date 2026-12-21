@@ -4,7 +4,7 @@
  * replies a participant may see. Lock order (CLAUDE.md): the experiment's advisory lock, then
  * interaction rows, then participant rows, each by id.
  */
-import { leftWhileWaiting, type ParticipantStatus, type PayoffRow } from '../src/engine/index.js';
+import { leftWhileWaiting, type CapParticipant, type ParticipantStatus, type PayoffRow } from '../src/engine/index.js';
 import type { ParticipantProgress, ParticipantReason, ParticipantSession } from '../src/lib/api-types.js';
 import { readNow, type Queryable, type Tx } from './db/index.js';
 
@@ -212,4 +212,17 @@ export async function readSession(q: Queryable, participantId: string): Promise<
       questions: questions.rows.map((question) => ({ question: question.question, options: question.options })),
     },
   };
+}
+
+/** Everyone who may still hold a place under the cap; the engine decides who does (Q14). */
+export async function readCapRows(q: Queryable, experimentId: string): Promise<CapParticipant[]> {
+  const { rows } = await q.query<CapParticipant>(
+    `SELECT p.status, p.last_seen_at, p.created_at, w.session_ends_at, li.ended_at AS last_ended_at
+       FROM participants p
+       JOIN participation_windows w ON w.id = p.window_id
+       LEFT JOIN interactions li ON li.id = p.last_interaction_id
+      WHERE p.experiment_id = $1 AND p.status IN ('entering', 'waiting', 'playing')`,
+    [experimentId],
+  );
+  return rows;
 }

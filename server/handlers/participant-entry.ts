@@ -14,12 +14,11 @@ import {
   quizOutcome,
   VALIDATION_TEXT,
   windowsAt,
-  type CapParticipant,
 } from '../../src/engine/index.js';
 import type { JoinReply, JoinWindowInfo, PublicExperiment, QuizReply } from '../../src/lib/api-types.js';
 import { databaseError, readNow, type Queryable } from '../db/index.js';
 import { participantToken, type ParticipantEnvName } from '../participant-auth.js';
-import { lockExperiment, readSession, touchParticipant } from '../participants.js';
+import { lockExperiment, readCapRows, readSession, touchParticipant } from '../participants.js';
 import { failure, idSchema, invalid, iso, parseBody, pathId } from './admin-common.js';
 import type { Handler, HandlerResult, ParticipantHandler } from './types.js';
 
@@ -54,19 +53,6 @@ async function readWindows(q: Queryable, experimentId: string): Promise<WindowRo
   const { rows } = await q.query<WindowRow>(
     `SELECT id, window_index, join_opens_at, join_closes_at, session_ends_at
        FROM participation_windows WHERE experiment_id = $1 ORDER BY join_opens_at`,
-    [experimentId],
-  );
-  return rows;
-}
-
-/** Everyone who may still hold a place under the cap; the engine decides who does (Q14). */
-async function readCapRows(q: Queryable, experimentId: string): Promise<CapParticipant[]> {
-  const { rows } = await q.query<CapParticipant>(
-    `SELECT p.status, p.last_seen_at, p.created_at, w.session_ends_at, li.ended_at AS last_ended_at
-       FROM participants p
-       JOIN participation_windows w ON w.id = p.window_id
-       LEFT JOIN interactions li ON li.id = p.last_interaction_id
-      WHERE p.experiment_id = $1 AND p.status IN ('entering', 'waiting', 'playing')`,
     [experimentId],
   );
   return rows;
