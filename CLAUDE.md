@@ -62,7 +62,7 @@ scripts/             command-line entry points (dev, dev-api, migrate, seed)
 tests/               Vitest; tests/simulation/ is the simulation harness that pnpm simulate runs
 e2e/                 Playwright
 docs/port-map.md     Base44 -> new app map, and reference contradictions
-docs/decisions.md    answers to Q1-Q41, marked where they affect a game rule or export column
+docs/decisions.md    answers to Q1-Q42, marked where they affect a game rule or export column
 docs/data-dictionary.md  every exported column: meaning, source and values, for researchers
 docs/private/        gitignored client material
 reference/base44/    Base44 export, read-only
@@ -110,14 +110,15 @@ Conventions that follow from these:
 15. Admin: one shared password (ADMIN_PASSWORD), checked on the server for every admin route, with a signed httpOnly session cookie.
 16. Per-experiment cap on concurrent participants (default 60). When full, the join page shows "הניסוי מלא כרגע, נסו שוב בעוד כמה דקות".
 
-Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q41, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
+Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q42, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
 
 ## Export columns (UTF-8 with BOM; keep these names)
 
-- `participants.csv`: participant_id, experiment_id, experiment_title, identifier, window_index, quiz_attempts, quiz_passed, status, completed_interactions, payment_interaction_id, payment_amount, excluded_reason, reason, last_seen_at, created_date
-- `interactions.csv`: interaction_id, experiment_id, interaction_number, is_test, status, mode, window_index, participant1_id, participant1_identifier, participant2_id, participant2_identifier, pair_id, first_mover, initial_action1_index, initial_action1, initial_action2_index, initial_action2, final_action1_index, final_action1, final_action2_index, final_action2, final_payoff1, final_payoff2, change_count, started_at, ended_at, end_reason, participant1_interaction_number, participant1_is_test, participant2_interaction_number, participant2_is_test (the last four because numbering is per participant)
-- `events.csv`: event_id, interaction_id, interaction_number, experiment_id, participant_id, participant_identifier, event_type, action_index, action_label, is_timeout, seen_at, decision_ms, sequence, timestamp, participant_interaction_number, participant_is_test (the last two are the event participant's own number and test or learning flag, empty for start, phase and end; interaction_number stays the interaction-level number)
+- `participants.csv`: participant_id, experiment_id, experiment_title, identifier, window_index, quiz_attempts, quiz_passed, status, completed_interactions, payment_interaction_id, payment_amount, excluded_reason, reason, last_seen_at, created_date, game_id, game_title
+- `interactions.csv`: interaction_id, experiment_id, interaction_number, is_test, status, mode, window_index, participant1_id, participant1_identifier, participant2_id, participant2_identifier, pair_id, first_mover, initial_action1_index, initial_action1, initial_action2_index, initial_action2, final_action1_index, final_action1, final_action2_index, final_action2, final_payoff1, final_payoff2, change_count, started_at, ended_at, end_reason, participant1_interaction_number, participant1_is_test, participant2_interaction_number, participant2_is_test (these four because numbering is per participant), game_id, game_title
+- `events.csv`: event_id, interaction_id, interaction_number, experiment_id, participant_id, participant_identifier, event_type, action_index, action_label, is_timeout, seen_at, decision_ms, sequence, timestamp, participant_interaction_number, participant_is_test (the event participant's own number and test or learning flag, empty for start, phase and end; interaction_number stays the interaction-level number), game_id, game_title
 - `pair_id` is stable for the same two participants across all their interactions.
+- `game_id` and `game_title` end every file: the experiment's game, on every row (spec section 13, Q42).
 
 Where each column comes from in the schema is in `docs/port-map.md`; what each column means and the values it takes, for researchers, is in `docs/data-dictionary.md`.
 

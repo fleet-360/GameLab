@@ -41,6 +41,8 @@ interface ParticipantRow extends Keyed {
   reason: string | null;
   last_seen_at: Date | null;
   created_at: Date;
+  game_id: string;
+  game_title: string;
 }
 
 export const PARTICIPANT_COLUMNS: readonly Column<ParticipantRow>[] = [
@@ -59,6 +61,9 @@ export const PARTICIPANT_COLUMNS: readonly Column<ParticipantRow>[] = [
   { name: 'reason', kind: 'code', get: (r) => r.reason },
   { name: 'last_seen_at', kind: 'time', get: (r) => r.last_seen_at },
   { name: 'created_date', kind: 'time', get: (r) => r.created_at },
+  // Spec section 13: the game's identifier in the data, last in every file (Q42).
+  { name: 'game_id', kind: 'code', get: (r) => r.game_id },
+  { name: 'game_title', kind: 'text', get: (r) => r.game_title },
 ];
 
 const PARTICIPANTS_SQL = `
@@ -68,9 +73,11 @@ const PARTICIPANTS_SQL = `
            AS quiz_passed,
          p.status, p.completed_interactions, p.payment_interaction_id, p.payment_amount, p.excluded_reason,
          coalesce(p.excluded_reason, p.drop_reason) AS reason, p.last_seen_at, p.created_at,
+         g.id AS game_id, g.title AS game_title,
          p.created_at::text AS cursor_at
     FROM participants p
     JOIN experiments x ON x.id = p.experiment_id
+    JOIN games g ON g.id = x.game_id
     JOIN participation_windows w ON w.id = p.window_id
    WHERE p.experiment_id = $1
      AND ($2::timestamptz IS NULL OR (p.created_at, p.id) > ($2::timestamptz, $3::uuid))
@@ -109,6 +116,8 @@ interface InteractionRow extends Keyed {
   participant1_is_test: boolean;
   participant2_interaction_number: number;
   participant2_is_test: boolean;
+  game_id: string;
+  game_title: string;
 }
 
 export const INTERACTION_EXPORT_COLUMNS: readonly Column<InteractionRow>[] = [
@@ -143,6 +152,8 @@ export const INTERACTION_EXPORT_COLUMNS: readonly Column<InteractionRow>[] = [
   { name: 'participant1_is_test', kind: 'test_flag', get: (r) => r.participant1_is_test },
   { name: 'participant2_interaction_number', kind: 'int', get: (r) => r.participant2_interaction_number },
   { name: 'participant2_is_test', kind: 'test_flag', get: (r) => r.participant2_is_test },
+  { name: 'game_id', kind: 'code', get: (r) => r.game_id },
+  { name: 'game_title', kind: 'text', get: (r) => r.game_title },
 ];
 
 // Action labels come from the experiment's approved game, which cannot change (CLAUDE.md,
@@ -159,6 +170,7 @@ const INTERACTIONS_SQL = `
          i.final_payoff1, i.final_payoff2, i.change_count, i.started_at, i.ended_at, i.end_reason,
          i.participant1_interaction_number, i.participant1_is_test,
          i.participant2_interaction_number, i.participant2_is_test,
+         g.id AS game_id, g.title AS game_title,
          i.started_at::text AS cursor_at
     FROM interactions i
     JOIN experiments x ON x.id = i.experiment_id
@@ -188,6 +200,8 @@ interface EventRow extends Keyed {
   occurred_at: Date;
   participant_interaction_number: number | null;
   participant_is_test: boolean | null;
+  game_id: string;
+  game_title: string;
 }
 
 export const EVENT_EXPORT_COLUMNS: readonly Column<EventRow>[] = [
@@ -207,6 +221,8 @@ export const EVENT_EXPORT_COLUMNS: readonly Column<EventRow>[] = [
   { name: 'timestamp', kind: 'time', get: (r) => r.occurred_at },
   { name: 'participant_interaction_number', kind: 'int', get: (r) => r.participant_interaction_number },
   { name: 'participant_is_test', kind: 'test_flag', get: (r) => r.participant_is_test },
+  { name: 'game_id', kind: 'code', get: (r) => r.game_id },
+  { name: 'game_title', kind: 'text', get: (r) => r.game_title },
 ];
 
 const EVENTS_SQL = `
@@ -220,6 +236,7 @@ const EVENTS_SQL = `
            AS participant_interaction_number,
          CASE WHEN e.participant_id = i.participant1_id THEN i.participant1_is_test
               WHEN e.participant_id = i.participant2_id THEN i.participant2_is_test END AS participant_is_test,
+         g.id AS game_id, g.title AS game_title,
          i.started_at::text AS cursor_at
     FROM events e
     JOIN interactions i ON i.id = e.interaction_id

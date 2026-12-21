@@ -44,12 +44,15 @@ const ACTIONS1 = ['שיתוף', '=בגידה'];
 const ACTIONS2 = ['שיתוף, רך', '"בגידה"'];
 const CONVERSION = '0.125';
 const ANSWERS = [1, 2];
+const GAME_TITLE = 'משחק הייצוא';
+/** The game of the last class fixture: every export row names it (Q42). */
+let fixtureGameId = '';
 
 /** An approved game with Hebrew labels (one formula-like, one with a comma, one quoted) and decimal and negative payoffs. */
 async function classFixture(options: { mode?: 'reactive' | 'single' } = {}): Promise<string> {
   const game = await t.db.query<{ id: string }>(
     `INSERT INTO games (title, actions1, actions2, payoffs, instructions)
-     VALUES ('משחק הייצוא', ARRAY[$1, $2], ARRAY[$3, $4], $5::jsonb, '<p>הוראות</p>') RETURNING id`,
+     VALUES ($6, ARRAY[$1, $2], ARRAY[$3, $4], $5::jsonb, '<p>הוראות</p>') RETURNING id`,
     [
       ...ACTIONS1,
       ...ACTIONS2,
@@ -59,9 +62,11 @@ async function classFixture(options: { mode?: 'reactive' | 'single' } = {}): Pro
         { a1: 1, a2: 0, p1: 5, p2: -1.25 },
         { a1: 1, a2: 1, p1: 0.4, p2: 0.4 },
       ]),
+      GAME_TITLE,
     ],
   );
   const gameId = game.rows[0]?.id ?? '';
+  fixtureGameId = gameId;
   await t.db.query(
     `INSERT INTO comprehension_questions (game_id, position, question, options, correct_index)
      VALUES ($1, 0, 'ראשונה?', ARRAY['x', 'y'], 1), ($1, 1, 'שנייה?', ARRAY['x', 'y', 'z'], 2)`,
@@ -240,6 +245,14 @@ describe('a whole class, exported (spec sections 13 and 14)', () => {
     }
   });
 
+  it('ends every file with the experiment\'s game: game_id and game_title (spec section 13, Q42)', () => {
+    for (const [file, rows] of [['participants.csv', after.participants], ['interactions.csv', after.interactions], ['events.csv', after.events]] as const) {
+      expect(EXPECTED_COLUMNS[file].slice(-2)).toEqual(['game_id', 'game_title']);
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) expect([row.game_id, row.game_title]).toEqual([fixtureGameId, GAME_TITLE]);
+    }
+  });
+
   it('keeps the Hebrew, quotes commas and quotes, and guards formula-like text', () => {
     const p = after.participants;
     expect(p.map((row) => row.experiment_title)).toEqual(p.map(() => TITLE));
@@ -305,12 +318,12 @@ describe('a whole class, exported (spec sections 13 and 14)', () => {
   });
 
   it('records every item of spec section 13 in a column, with data to check for each', () => {
-    const items = checkSpec13(after, { experimentId: x, experimentTitle: TITLE, conversion: CONVERSION });
+    const items = checkSpec13(after, { experimentId: x, experimentTitle: TITLE, gameId: fixtureGameId, gameTitle: GAME_TITLE, conversion: CONVERSION });
     expect(items.map((entry) => entry.item)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     expect(spec13Problems(items)).toEqual([]);
     for (const entry of items) expect(entry.checked, `item ${entry.item} had nothing to check`).toBeGreaterThan(0);
     // The same holds mid-session, with an interaction still in progress.
-    expect(spec13Problems(checkSpec13(duringSession, { experimentId: x, experimentTitle: TITLE, conversion: CONVERSION }))).toEqual([]);
+    expect(spec13Problems(checkSpec13(duringSession, { experimentId: x, experimentTitle: TITLE, gameId: fixtureGameId, gameTitle: GAME_TITLE, conversion: CONVERSION }))).toEqual([]);
   });
 
   it('allows files downloaded seconds apart to differ on an interaction in progress, and only then', () => {
@@ -327,7 +340,7 @@ describe('a whole class, exported (spec sections 13 and 14)', () => {
         p.participant_id === running?.participant2_id ? { ...p, status: 'entering', quiz_passed: 'false' } : p,
       ),
     };
-    const context = { experimentId: x, experimentTitle: TITLE, conversion: CONVERSION };
+    const context = { experimentId: x, experimentTitle: TITLE, gameId: fixtureGameId, gameTitle: GAME_TITLE, conversion: CONVERSION };
     const failing = checkSpec13(skewed, context).filter((entry) => entry.problems.length > 0).map((entry) => entry.item);
     expect(failing).toEqual([6, 7, 15]);
     expect(spec13Problems(checkSpec13(skewed, { ...context, live: true }))).toEqual([]);
