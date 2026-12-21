@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Waiting for a partner</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes gl-pulse{from{transform:scale(.92);opacity:.55}to{transform:scale(1.08);opacity:1}}
+.gl-dot{animation:gl-pulse 1.1s ease-in-out infinite alternate}
+@media (prefers-reduced-motion: reduce){.gl-dot{animation:none}}
+</style>
+</helmet>
+<div dir="rtl" style="width: 390px; height: 844px; box-sizing: border-box; background: #F6F7FB; font-family: Heebo, sans-serif; color: #1F2430; display: flex; flex-direction: column; padding: 20px 20px 28px">
+  <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+    <div style="flex: 1; height: 14px; background: #E3E6EF; border-radius: 99px; overflow: hidden"><div style="width: 25%; height: 100%; background: #15875A; border-radius: 99px"></div></div>
+    <span style="font: 700 14px Rubik, sans-serif; color: #5A6275">1 מתוך 4</span>
+  </div>
+  <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; text-align: center">
+    <div style="position: relative; width: 168px; height: 168px; display: flex; align-items: center; justify-content: center">
+      <div class="gl-dot" style="position: absolute; inset: 0; border-radius: 50%; background: #DDF5EA"></div>
+      <div style="position: relative; display: flex; align-items: center; gap: 10px">
+        <div style="width: 64px; height: 64px; border-radius: 50%; background: #15875A; box-shadow: 0 5px 0 #0E6542; display: flex; align-items: center; justify-content: center; color: #fff; font: 800 22px Rubik, sans-serif">את/ה</div>
+        <div style="width: 64px; height: 64px; border-radius: 50%; background: #fff; border: 3px dashed #B7BDCC; box-sizing: border-box; display: flex; align-items: center; justify-content: center; color: #8A91A3; font: 800 28px Rubik, sans-serif">?</div>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <h1 style="margin: 0; font: 800 28px/1.2 Rubik, sans-serif">מחפשים לך שותף למשחק</h1>
+      <p style="margin: 0; font-size: 17px; line-height: 1.5; color: #4A5163">ברגע שיימצא משתתף נוסף, המשחק יתחיל לבד. אין צורך ללחוץ על כלום.</p>
+    </div>
+    <div style="display: flex; gap: 10px">
+      <div style="background: #fff; border: 2px solid #E3E6EF; border-radius: 16px; padding: 10px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 120px">
+        <span style="font: 800 24px Rubik, sans-serif; color: #15875A">3</span>
+        <span style="font-size: 14px; color: #5A6275">ממתינים עכשיו</span>
+      </div>
+      <div style="background: #fff; border: 2px solid #E3E6EF; border-radius: 16px; padding: 10px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 120px">
+        <span style="font: 800 24px Rubik, sans-serif">אינטראקציה 1</span>
+        <span style="font-size: 14px; color: #5A6275">אינטראקציית למידה</span>
+      </div>
+    </div>
+  </div>
+  <div style="background: #FFF6E5; border: 2px solid #FFD98A; border-radius: 16px; padding: 14px 16px; font-size: 15px; line-height: 1.5; color: #6B4A00">השאירו את החלון פתוח. אם תסגרו אותו, לא תוכלו לחזור לניסוי.</div>
+  <p style="margin: 14px 0 0; text-align: center; font-size: 13px; color: #5A6275">עודכן לפני 2 שניות</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

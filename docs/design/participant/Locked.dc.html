@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Choice sent</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes gl-dots{from{opacity:.25}to{opacity:1}}
+.gl-d{animation:gl-dots .8s ease-in-out infinite alternate}
+.gl-d2{animation-delay:.27s}.gl-d3{animation-delay:.54s}
+@media (prefers-reduced-motion: reduce){.gl-d{animation:none}}
+</style>
+</helmet>
+<div dir="rtl" style="width: 390px; height: 844px; box-sizing: border-box; background: #F6F7FB; font-family: Heebo, sans-serif; color: #1F2430; display: flex; flex-direction: column; padding: 20px 20px 24px; gap: 18px">
+  <div style="display: flex; align-items: center; gap: 12px">
+    <div style="flex: 1; height: 14px; background: #E3E6EF; border-radius: 99px; overflow: hidden"><div style="width: 25%; height: 100%; background: #15875A; border-radius: 99px"></div></div>
+    <span style="font: 700 14px Rubik, sans-serif; color: #5A6275">1 מתוך 4</span>
+  </div>
+  <div style="background: #EEF0F6; color: #3B4257; border-radius: 20px; padding: 14px 18px; display: flex; flex-direction: column; gap: 2px">
+    <span style="font: 800 22px Rubik, sans-serif">הבחירה שלך נשלחה</span>
+    <span style="font-size: 15px">עכשיו מחכים לשחקן השני. כשהוא יבחר, תראו את שתי הבחירות יחד.</span>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+    <div style="background: #fff; border: 3px solid #15875A; border-radius: 20px; padding: 18px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+      <div style="width: 52px; height: 52px; border-radius: 50%; background: #15875A; color: #fff; display: flex; align-items: center; justify-content: center; font: 800 16px Rubik, sans-serif">את/ה</div>
+      <span style="font-size: 14px; color: #5A6275">הבחירה שלך</span>
+      <span style="font: 800 19px Rubik, sans-serif; color: #12603C">שיתוף פעולה</span>
+      <span style="display: flex; align-items: center; gap: 4px; font-size: 13px; color: #5A6275">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5A6275" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        נעולה
+      </span>
+    </div>
+    <div style="background: #fff; border: 3px dashed #B7BDCC; border-radius: 20px; padding: 18px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+      <div style="width: 52px; height: 52px; border-radius: 50%; background: #3F5FE0; color: #fff; display: flex; align-items: center; justify-content: center; font: 800 16px Rubik, sans-serif">שחקן 2</div>
+      <span style="font-size: 14px; color: #5A6275">השחקן השני</span>
+      <span style="display: flex; gap: 6px; padding: 8px 0" aria-label="בוחר עכשיו">
+        <i class="gl-d" style="width: 10px; height: 10px; border-radius: 50%; background: #3F5FE0"></i><i class="gl-d gl-d2" style="width: 10px; height: 10px; border-radius: 50%; background: #3F5FE0"></i><i class="gl-d gl-d3" style="width: 10px; height: 10px; border-radius: 50%; background: #3F5FE0"></i>
+      </span>
+      <span style="font-size: 13px; color: #3B4CB8; font-weight: 700">בוחר עכשיו · נותרו <span dir="ltr">0:17</span></span>
+    </div>
+  </div>
+  <div style="background: #fff; border: 2px solid #E3E6EF; border-radius: 18px; padding: 14px 16px; font-size: 15px; line-height: 1.5; color: #4A5163">אחרי ששניכם תבחרו, המערכת תגריל מי מקבל ראשון אפשרות לשנות את הבחירה.</div>
+  <div style="flex: 1"></div>
+  <div style="box-sizing: border-box; width: 100%; height: 58px; border-radius: 18px; background: #E3E6EF; color: #5A6275; display: flex; align-items: center; justify-content: center; gap: 8px; font: 700 17px Rubik, sans-serif">בחרת: שיתוף פעולה · ממתינים לשחקן השני</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

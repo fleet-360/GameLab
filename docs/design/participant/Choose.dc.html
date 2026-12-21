@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>First choice</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div dir="rtl" style="width: 390px; height: 844px; box-sizing: border-box; background: #F6F7FB; font-family: Heebo, sans-serif; color: #1F2430; display: flex; flex-direction: column; padding: 20px 20px 24px; gap: 16px">
+  <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+    <div style="flex: 1; height: 14px; background: #E3E6EF; border-radius: 99px; overflow: hidden"><div style="width: 25%; height: 100%; background: #15875A; border-radius: 99px"></div></div>
+    <div style="display: flex; align-items: center; gap: 6px; background: #fff; border: 2px solid #E3E6EF; border-radius: 99px; padding: 4px 12px; font: 700 16px Rubik, sans-serif">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1F2430" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>
+      <span dir="ltr">0:24</span>
+    </div>
+  </div>
+  <div style="background: #15875A; color: #fff; border-radius: 20px; padding: 14px 18px; box-shadow: 0 5px 0 #0E6542; display: flex; flex-direction: column; gap: 2px">
+    <span style="font: 800 22px Rubik, sans-serif">התור שלך לבחור</span>
+    <span style="font-size: 15px; opacity: .95">שני השחקנים בוחרים עכשיו. השחקן השני לא יראה את הבחירה שלך עד ששניכם תבחרו.</span>
+  </div>
+  <div style="background: #fff; border: 2px solid #E3E6EF; border-radius: 18px; overflow: hidden">
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #EEF0F6; font: 700 12px/1.3 Heebo, sans-serif; color: #4A5163; text-align: center">
+      <span style="padding: 8px 4px">הבחירה שלך</span><span style="padding: 8px 4px">בחירת השחקן האחר</span><span style="padding: 8px 4px">הנקודות שלך</span><span style="padding: 8px 4px">הנקודות שלו</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); text-align: center; font-size: 14px; border-top: 1px solid #E3E6EF"><span style="padding: 9px 4px">שיתוף פעולה</span><span style="padding: 9px 4px">שיתוף פעולה</span><span style="padding: 9px 4px; font-weight: 700">3</span><span style="padding: 9px 4px">3</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); text-align: center; font-size: 14px; border-top: 1px solid #E3E6EF"><span style="padding: 9px 4px">שיתוף פעולה</span><span style="padding: 9px 4px">בגידה</span><span style="padding: 9px 4px; font-weight: 700">1</span><span style="padding: 9px 4px">4</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); text-align: center; font-size: 14px; border-top: 1px solid #E3E6EF"><span style="padding: 9px 4px">בגידה</span><span style="padding: 9px 4px">שיתוף פעולה</span><span style="padding: 9px 4px; font-weight: 700">4</span><span style="padding: 9px 4px">1</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); text-align: center; font-size: 14px; border-top: 1px solid #E3E6EF"><span style="padding: 9px 4px">בגידה</span><span style="padding: 9px 4px">בגידה</span><span style="padding: 9px 4px; font-weight: 700">2</span><span style="padding: 9px 4px">2</span></div>
+  </div>
+  <h2 style="margin: 4px 0 0; font: 800 20px Rubik, sans-serif">מה הבחירה שלך?</h2>
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+    <button style="all: unset; cursor: pointer; box-sizing: border-box; min-height: 112px; background: #E8F8F0; border: 3px solid #15875A; border-radius: 20px; box-shadow: 0 5px 0 #15875A; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font: 800 19px Rubik, sans-serif; color: #12603C">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#12603C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+      שיתוף פעולה
+    </button>
+    <button style="all: unset; cursor: pointer; box-sizing: border-box; min-height: 112px; background: #fff; border: 3px solid #E3E6EF; border-radius: 20px; box-shadow: 0 5px 0 #D5D9E3; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 800 19px Rubik, sans-serif; color: #1F2430">בגידה</button>
+  </div>
+  <div style="flex: 1"></div>
+  <button style="all: unset; cursor: pointer; box-sizing: border-box; width: 100%; height: 58px; border-radius: 18px; background: #15875A; box-shadow: 0 5px 0 #0E6542; color: #fff; text-align: center; line-height: 58px; font: 800 20px/58px Rubik, sans-serif">זו הבחירה שלי</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
