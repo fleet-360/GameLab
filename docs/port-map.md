@@ -2188,7 +2188,7 @@ These break no numbered rule.
 
 ## Open questions
 
-Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Q37-Q39 came up in stage 3 and were settled as proposed at the start of stage 4. Q40-Q41 came up in stage 4. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Q37-Q39 came up in stage 3 and were settled as proposed at the start of stage 4. Q40-Q41 came up in stage 4 and were settled as proposed at the start of stage 5. Questions from stage 5 on start at Q42. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2231,8 +2231,8 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q37 | One text for `left_while_waiting` that covers both of rule 9's causes, silence and the session's end? | 9 | Yes |
 | Q38 | A participant who never passes the quiz stays `entering`, and one who passes after the session end is dropped at their first lobby call? | 9, 10; participants.csv `status` | Yes |
 | Q39 | The forget button tells the server nothing, so a forgotten waiting participant stays in the pool until their heartbeat is 30 s old? | 7, 8 | Yes |
-| Q40 | The new participant texts of stage 4: the other player's countdown, the last result's button, the paid interaction, and the refusal texts? | 6, 11, 13 | Open; the code follows the proposal |
-| Q41 | Give Preview deployments their own Neon branch now, as `CLAUDE.md` requires, instead of the hosted database? | none | Open; nothing in the code depends on it |
+| Q40 | The new participant texts of stage 4: the other player's countdown, the last result's button, the paid interaction, and the refusal texts? | 6, 11, 13 | Yes |
+| Q41 | Give Preview deployments their own Neon branch now, as `CLAUDE.md` requires, instead of the hosted database? | none | Yes, before the load test; a dashboard change the researcher makes |
 
 ### Q1: Initial decision never received
 
