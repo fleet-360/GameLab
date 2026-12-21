@@ -12,13 +12,13 @@ import {
   reduce,
   type ActionError,
   type EventRow,
+  type GameRules,
   type InteractionInput,
   type InteractionState,
   type PaymentInteraction,
   type PlayerOutcome,
   type Rng,
   type Role,
-  type ViewGame,
 } from '../src/engine/index.js';
 import type { ActionBody, GameReply } from '../src/lib/api-types.js';
 import { readNow, type Db, type Queryable, type SqlParam, type Tx } from './db/index.js';
@@ -132,13 +132,13 @@ export interface ChangeResult {
 }
 
 /** What play reads of the experiment: its game and conversion rate, both frozen once anyone joined (Q6). */
-interface PlayGame extends ViewGame {
+interface PlayGame extends GameRules {
   conversion: string;
 }
 
 async function readPlayGame(q: Queryable, experimentId: string): Promise<PlayGame> {
   const { rows } = await q.query<PlayGame>(
-    `SELECT g.actions1, g.actions2, g.payoffs, g.show_table, x.conversion
+    `SELECT g.actions1, g.actions2, g.payoffs, x.conversion
        FROM experiments x JOIN games g ON g.id = x.game_id
       WHERE x.id = $1`,
     [experimentId],

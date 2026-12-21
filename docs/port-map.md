@@ -1205,7 +1205,7 @@ Stage 3 put what the entry routes decide in one file, `participant.ts`, instead 
 `playerView(state, role, game, now)` is built after the response's `seen` stamp.
 - It never holds the other player's initial choice before both have chosen (rule 1). From the reveal on, it holds both current actions and `points.mine` and `points.other`, each player's current points, which become the final points at the end (Q19).
 - It holds whose turn it is, the viewer's pending decision with its deadline, the `countdown` (Q16), `serverNow` for the countdown (rule 13), `version`, `endReason` for the remaining player's notice (Q17), and the viewer's own interaction number and test flag (rule 8).
-- `actions.mine` and `actions.other` are the two lists of labels. `payoffTable` is the table from the viewer's side, or null when the game hides it (`show_table`).
+- `actions.mine` and `actions.other` are the two lists of labels. `payoffTable` is the full table from the viewer's side, always: spec section 8 puts it on the game screen, and `show_table` only adds it to the instructions page (spec section 3), as the editor's label says. Stage 1 hid it with `show_table`; stage 4 corrected that.
 - It holds no participant id, and nothing says which player left: the interaction row is the same for both, so every state and action response adds the caller's own participant status (see "gameState" and "gameAction").
 - `version` goes up with every transition and seen stamp, so before the reveal it can tell a client that the other player has seen the decision or chosen, never which action. Rule 1 hides only the choice.
 

@@ -1,11 +1,11 @@
 // The per-player view: exactly what one participant may see (rules 1, 2, 8 and 13; Q16, Q17, Q19).
 import { describe, expect, it } from 'vitest';
-import { playerView, type ViewGame } from '../../src/engine/index.js';
-import type { Role } from '../../src/engine/types.js';
+import { playerView } from '../../src/engine/index.js';
+import type { GameRules, Role } from '../../src/engine/types.js';
 import { ASYMMETRIC, at, IDS, PD, sec, values } from '../helpers/engine.js';
 import { Play, reveal } from '../helpers/play.js';
 
-function view(play: Play, role: Role, ms: number, game: ViewGame = PD): ReturnType<typeof playerView> {
+function view(play: Play, role: Role, ms: number, game: GameRules = PD): ReturnType<typeof playerView> {
   return playerView(play.state, role, game, at(ms));
 }
 
@@ -171,13 +171,14 @@ describe('what the view carries', () => {
     expect(view(play, 2, 0)).toMatchObject({ interactionNumber: 2, isTest: false });
   });
 
-  it('the action labels and the payoff table from the viewer\'s side, or no table when the game hides it', () => {
+  it('the action labels and the full payoff table from the viewer\'s side (spec section 8)', () => {
     const play = new Play({ game: ASYMMETRIC });
     const two = view(play, 2, 0, ASYMMETRIC);
     expect(two.actions).toEqual({ mine: ASYMMETRIC.actions2, other: ASYMMETRIC.actions1 });
     expect(two.payoffTable).toHaveLength(12);
-    expect(two.payoffTable?.[0]).toEqual({ myAction: 0, myLabel: 'צפון', otherAction: 0, otherLabel: 'למעלה', myPoints: -0, otherPoints: 0 });
-    expect(view(play, 2, 0, { ...ASYMMETRIC, show_table: false }).payoffTable).toBeNull();
+    expect(two.payoffTable[0]).toEqual({ myAction: 0, myLabel: 'צפון', otherAction: 0, otherLabel: 'למעלה', myPoints: -0, otherPoints: 0 });
+    // Each player's rows follow their own actions (docs/port-map.md).
+    expect(two.payoffTable.map((r) => r.myAction)).toEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3]);
   });
 
   it('the version to send back, the decision time and the mode', () => {
