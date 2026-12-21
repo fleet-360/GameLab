@@ -746,11 +746,11 @@ Port:
 - Auth: the cookie; a failure gets 401.
 - No snapshot: the experiment points at an approved game (a database trigger enforces this). The client sends neither `game_title` nor `game_snapshot`.
 - Validation on the server (a failure gets 400):
-  - 1-3 windows; each closes after it opens; no overlap; session end not before join close (default: join close + 60 min, Q9)
+  - 1-3 windows; each closes after it opens; no overlap from join opening to session end (Q33); session end not before join close (default: join close + 60 min, Q9)
   - `decision_seconds` 5-3600
   - `learning_interactions` 1-5
   - `conversion` from 0.001 to 100 shekels per point, with at most 6 decimals (Q28)
-  - `participant_cap` at least 2
+  - `participant_cap` from 2 to 1000 (Q34)
   - a non-blank identifier label
 - Atomicity: the experiment and its window rows are written in one transaction.
 - Windows are matched by id. Before anyone has joined, a save may replace them freely, and they are numbered 0-2 by `join_opens_at`. After the first join, a window that has participants keeps its `window_index` and cannot be removed (409), though its times stay editable (Q6). A new window takes the lowest free index. The form sends each window's id with its times. Today it sorts the windows and sends them without ids (`src/components/lab/ExperimentForm.jsx:18`, `src/components/lab/ExperimentForm.jsx:21`).
@@ -1964,7 +1964,7 @@ Stage 0 added the lint and type-check packages: `typescript` 6.0 (`typescript-es
 | `@electric-sql/pglite` | an in-process Postgres for the migration and handler tests | stage 0 |
 | `vitest` | engine, migration and handler tests; `vite` is its peer, and the frontend uses the same one | stage 0 |
 | `tsx` | runs `scripts/migrate.ts`, `scripts/dev-api.ts` and the seed script | stage 0 |
-| `@playwright/test` | end-to-end tests: the config and an API smoke test (`e2e/health.spec.ts`) in stage 0, the browser tests from stage 3 | stage 0 |
+| `@playwright/test` | end-to-end tests: the config and an API smoke test (`e2e/health.spec.ts`) in stage 0; the admin screens in Chromium and the admin API over HTTP from stage 2 | stage 0 |
 | `ignore` | `tests/deploy.test.ts` checks `.gitignore` and `.vercelignore` with the matcher the Vercel CLI uses | stage 0 |
 | `zod` | request validation in the handlers (proposal) | stage 2 |
 
@@ -1986,7 +1986,7 @@ Stage 0 added the lint and type-check packages: `typescript` 6.0 (`typescript-es
 | `README.md`, `AGENTS.base44-original.md`, `CLAUDE.base44-original.md` | Base44 workflow (`README.md:21-33`, including that plain `npm run dev` fails every `/api` call, `:32`) | not copied |
 | `base44/config.jsonc` | Base44 site build settings (`:3-8`); app name 'GameLab חוקרים משחקים' (`:2`) | not copied; the Vercel project settings replace it |
 | `base44/entities`, `functions`, `shared`, `workflows` | server side | see "## Data model" and "## Server: functions and shared logic"; `base44/actors` is dead code |
-| `vercel.json` (new) | none | stage 0 sets `maxDuration` (30 s, above the database timeouts) for `api/*.ts`, and `"framework": null` with `"outputDirectory": "public"` (only `robots.txt`), because the vite devDependency would make Vercel pick the Vite preset before there is an `index.html`. With the frontend, switch them to `"vite"` and `"dist"`. After the `/api/admin/:path*` and `/api/participant/:path*` rewrites (see "## Server: functions and shared logic"), add an SPA fallback such as `/((?!api/).*)` to `/index.html`, so deep links load |
+| `vercel.json` (new) | none | stage 0 set `maxDuration` (30 s, above the database timeouts) for `api/*.ts`, with `"framework": null` and `"outputDirectory": "public"` until there was an `index.html`. Stage 2 switched to `"vite"` and `"dist"` and added the `/api/admin/:path*` rewrite and the SPA fallback `/((?!api/).*)` to `/index.html`, so deep links load; stage 3 adds `/api/participant/:path*` |
 | `public/` (new) | absent | `robots.txt` (stage 0, `Disallow: /`), which Vite copies into `dist`, and a favicon |
 
 New frontend code is TypeScript (`src/lib/api.ts`). The ported screens stay `.jsx` until someone edits them.
@@ -2151,7 +2151,7 @@ These break no numbered rule.
 
 ## Open questions
 
-Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Questions from stage 2 on start at Q33. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Questions from stage 2 on start at Q33; Q33-Q36 came up in stage 2. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2187,6 +2187,10 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q30 | Pair the last partner again when nobody else is live? | 8 | Yes |
 | Q31 | Round amounts exactly, half away from zero? | 11 | Yes |
 | Q32 | The reference's two draws, learning interactions by own number? | 11 | Yes |
+| Q33 | Windows may not overlap from join opening to session end, not only in their join periods? | 9 | Open; the code follows the proposal (yes) |
+| Q34 | Participant cap from 2 to 1000? | 16 | Open; the code follows the proposal (yes) |
+| Q35 | The seed inserts the example games approved? | none | Open; the code follows the proposal (yes) |
+| Q36 | Serve the Heebo font from the app, not from Google Fonts? | none | Open; proposal yes, before participants use the app (stage 3); not done yet |
 
 ### Q1: Initial decision never received
 
@@ -2461,6 +2465,38 @@ Rule 11 pays the test interaction 80% of the time and a random completed learnin
 - Proposal: the same two draws, from the injected random source, so a seeded source repeats the draw. A first value below 0.8 picks the test interaction. Otherwise a second value picks uniformly among the participant's completed learning interactions, ordered by their own interaction number. Only the participant's own side of each interaction counts (rule 8). The draw requires exactly one completed test interaction and at least one completed learning one; an experiment has 1 to 5 learning interactions.
 - If no: name the order or the draw.
 
+### Q33: Overlapping windows
+
+Must participation windows stay apart from one window's join opening to its session end, or only in their join periods?
+- Reference: the form checks only the join periods: a window may open as soon as the previous one closes for joining (`src/components/lab/ExperimentForm.jsx:20`). The server checks nothing.
+- Rule: 9, whose session end drops participants still waiting in their window.
+- Proposal: whole windows. A window may open only once the previous window's session has ended (`server/handlers/admin-experiments.ts`, `checkExperiment`), so participants of two windows never wait in one pool, and a window's session end never drops someone who has just joined the next one. The editor's defaults (15 minutes to join, session end 60 minutes later, a new window a day after the previous one) already keep windows this far apart.
+- If no: windows may follow each other once joining closes. Participants from both windows can then be matched with each other, and rule 9 still drops each by their own window's session end.
+
+### Q34: Upper bound of the participant cap
+
+What is the largest concurrent-participant cap an experiment may set?
+- Reference: no cap at all.
+- Rule: 16 sets the default (60) and the message, not a range.
+- Proposal: 2 to 1000. Below 2 nobody can be matched; the database already refuses it (`db/migrations/0002_experiments.sql`). An upper bound keeps a typo such as 6000 from switching the protection off; 1000 is well above a class of 20-60. The classroom load test (stage 6) may lower it.
+- If different: name the bound; only the server check and its message change.
+
+### Q35: Example games approved
+
+Should `pnpm db:seed` insert the three example games approved, or as drafts?
+- Reference: the export holds the code but not the rows, so how the examples were stored is unknown. The games list labels an example "ניתן לעריכה" (`src/components/lab/GamesTable.jsx:8`); in the reference every game stayed editable.
+- Rule: none.
+- Proposal: approved, and marked as examples. An experiment can open from one at once, and editing one means duplicating it, as for any approved game. The list shows "ניתן לעריכה" only on an example that is not approved. Their payoffs, instructions and questions were written for the port (`server/seed.ts`).
+- If no: they go in as drafts, and each must be submitted and approved before an experiment can use it.
+
+### Q36: The Heebo font
+
+Should the app serve its font itself?
+- Reference: `src/index.css:1` loads Heebo from `fonts.googleapis.com`, so every page view, participants' included, sends the visitor's address to Google. The port kept this line unchanged.
+- Rule: none.
+- Proposal: yes, before participants use the app (stage 3): install the font as a package (for example `@fontsource/heebo`, the same font files), import it in `src/main.jsx`, and drop the import line. The look stays the same, nothing leaves the app's own domain, and the screens also work on a classroom network that blocks Google.
+- If no: the line stays, and participants' browsers keep contacting Google Fonts.
+
 ### Decided without asking
 
 These points were settled without a question. Say so if any should change.
@@ -2482,3 +2518,7 @@ These points were settled without a question. Say so if any should change.
 - CSV details: CRLF after every row; `final_payoff1` and `final_payoff2` print empty for interactions that did not complete, and `payment_amount` prints empty until the draw (the reference printed 0 for both); `participant1_is_test` and `participant2_is_test` print `test` or `learning`, like `is_test`; file names stay `<experiment title>_<file>.csv`; a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe.
 - Stage 1: the engine choices in [Differences from the reference](#differences-from-the-reference) whose Why cites no rule, question, section or the schema: the event metadata keys (`chance`, `current_turn` and `phase`), `decision_ms` never below 0, the role draw placing the caller, skipping a candidate who has played every interaction, the order of the payoff-table rows, field-level validation errors, and 409 instead of 400 for a keep in the initial phase and instead of 200 for an action on an ended interaction.
 - Stage 2: when both limits of an unseen second chance fall on the same millisecond, the 40 s heartbeat limit applies first, so the reason is `no_heartbeat` (see "Time and version" in "Interaction state machine"). No route can produce that moment.
+- Stage 2, admin API: the session is checked before the body is read, so a caller without a session gets 401 whatever it sends, and its body is never parsed. Request bodies are strict: an unknown field gets 400 with code `unknown_field` on that field. A duplicated game is a draft titled "<title> (עותק)" and is not marked as an example. `DELETE /api/admin/games/:id` removes a game that is not approved; the screens offer no delete button, as in the reference.
+- Stage 2, experiment form: the first window opens tomorrow at 10:00 Israel time, and each added window a day after the previous one at the same time. Moving a window's join opening moves its join close to 15 minutes later and keeps the gap to its session end; moving the join close keeps that gap. A window with participants shows how many joined and cannot be deleted.
+- Stage 2, screens: the status page shows the windows and the join link, and its monitor and export answer "not built yet" until stage 5. The Base44 load panel (429 errors) is gone: the port has no platform rate limit to count. The participant screens call `api.participant`, which answers "not built yet" until stages 3-4, and the join page shows that message. The game editor, which carries the rich-text editor, loads on demand, so the join page never downloads it. React Router runs with its two v7 future flags.
+- Stage 2, tooling: `pnpm dev` runs the API and Vite together. `eslint-plugin-react` is not added, because its peer range stops at ESLint 9; `react-hooks/rules-of-hooks` and typescript-eslint's unused-variable rule cover the screens. The end-to-end suite inserts participants through `POST /__e2e/participant` on the local dev server, which exists only with `E2E_TEST_HOOKS=1` on an in-memory PGlite, outside `/api` and `server/routes.ts`.
