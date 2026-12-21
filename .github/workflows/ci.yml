@@ -39,7 +39,48 @@ jobs:
 
       - run: pnpm typecheck
 
-      - run: pnpm test
+      # pnpm test with coverage: fails if src/engine falls to 95% line coverage or below.
+      - run: pnpm test:coverage
 
       # API smoke test over HTTP against a local PGlite; needs no browser.
       - run: pnpm test:e2e
+
+  postgres:
+    name: schema tests on Postgres 18
+    # PGlite is PostgreSQL 19, but Neon creates new projects on Postgres 18: a migration can pass
+    # every PGlite test and still fail there.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        # A throwaway server that lives only for this job, reachable only from it: no password.
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      TEST_POSTGRES_URL: postgres://postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+
+      - run: corepack enable
+
+      - run: pnpm install --frozen-lockfile
+
+      # Each test file creates its own databases, applies db/migrations with the runner, runs the
+      # schema tests and drops them.
+      - run: pnpm test:postgres

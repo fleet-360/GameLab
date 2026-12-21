@@ -1,10 +1,11 @@
 // The integrity rules the database enforces on its own (constraints, triggers and generated columns
-// in db/migrations), checked against a fresh PGlite database with every migration applied.
+// in db/migrations), checked against a fresh database with every migration applied: PGlite in
+// pnpm test, and a Postgres server in pnpm test:postgres (postgres:18-alpine in CI).
 // Each top-level describe has its own database, and its tests run in order and build on each other:
 // a check reuses the rows that earlier checks created or changed, so run the file as a whole.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ClosableDb, Queryable, SqlParam } from '../server/db/index.js';
-import { createTestDb, sqlState, type TestDb } from './helpers/db.js';
+import { createSchemaTestDb, sqlState, type SchemaTestDb } from './helpers/db.js';
 
 interface IdRow {
   id: string;
@@ -18,8 +19,13 @@ interface InteractionExportRow {
 }
 
 interface EventExportRow {
+  interaction_id: string;
+  interaction_number: number;
+  participant_id: string | null;
   event_type: string;
   action_label: string | null;
+  participant_interaction_number: number | null;
+  participant_is_test: boolean | null;
 }
 
 // Characters an identifier must not contain, built from their code points so that none of them
@@ -67,7 +73,7 @@ async function expectError(query: Promise<unknown>, code: string): Promise<void>
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('schema', () => {
-  let t: TestDb;
+  let t: SchemaTestDb;
   let db: ClosableDb;
 
   // Rows that later checks reuse, in the order the checks create them.
@@ -85,7 +91,7 @@ describe('schema', () => {
   let it3: IdRow;
 
   beforeAll(async () => {
-    t = await createTestDb();
+    t = await createSchemaTestDb();
     db = t.db;
   });
 
@@ -583,7 +589,7 @@ describe('schema', () => {
       interactions:
         'interaction_id, experiment_id, interaction_number, is_test, status, mode, window_index, participant1_id, participant1_identifier, participant2_id, participant2_identifier, pair_id, first_mover, initial_action1_index, initial_action1, initial_action2_index, initial_action2, final_action1_index, final_action1, final_action2_index, final_action2, final_payoff1, final_payoff2, change_count, started_at, ended_at, end_reason, participant1_interaction_number, participant1_is_test, participant2_interaction_number, participant2_is_test',
       events:
-        'event_id, interaction_id, interaction_number, experiment_id, participant_id, participant_identifier, event_type, action_index, action_label, is_timeout, seen_at, decision_ms, sequence, timestamp',
+        'event_id, interaction_id, interaction_number, experiment_id, participant_id, participant_identifier, event_type, action_index, action_label, is_timeout, seen_at, decision_ms, sequence, timestamp, participant_interaction_number, participant_is_test',
     };
     const SQL = {
       participants: `select p.id as participant_id, p.experiment_id, e.title as experiment_title, p.identifier,
@@ -618,7 +624,12 @@ describe('schema', () => {
           ev.participant_id, p.identifier as participant_identifier, ev.event_type, ev.action_index,
           case when ev.participant_id = i.participant1_id then g.actions1[ev.action_index + 1]
                when ev.participant_id = i.participant2_id then g.actions2[ev.action_index + 1] end as action_label,
-          ev.is_timeout, ev.seen_at, ev.decision_ms, ev.sequence, ev.occurred_at as "timestamp"
+          ev.is_timeout, ev.seen_at, ev.decision_ms, ev.sequence, ev.occurred_at as "timestamp",
+          case when ev.participant_id = i.participant1_id then i.participant1_interaction_number
+               when ev.participant_id = i.participant2_id then i.participant2_interaction_number
+               end as participant_interaction_number,
+          case when ev.participant_id = i.participant1_id then i.participant1_is_test
+               when ev.participant_id = i.participant2_id then i.participant2_is_test end as participant_is_test
         from events ev
         join interactions i on i.id = ev.interaction_id
         join experiments e on e.id = ev.experiment_id
@@ -627,21 +638,21 @@ describe('schema', () => {
         where ev.experiment_id = $1 order by i.started_at, ev.interaction_id, ev.sequence`,
     };
 
-    // The Db interface returns rows only, so these read the column names from PGlite itself.
+    // The Db interface returns rows only, so these read the column names from the driver itself.
     const columns = (result: { fields: Array<{ name: string }> }): string =>
       result.fields.map((field) => field.name).join(', ');
     let interactionRows: InteractionExportRow[] = [];
     let eventRows: EventExportRow[] = [];
 
     it('participants.csv columns (15), 3 rows', async () => {
-      const r = await t.pg.query(SQL.participants, [exp.id]);
+      const r = await t.raw(SQL.participants, [exp.id]);
       expect(columns(r)).toBe(EXPECT.participants);
       expect(r.fields).toHaveLength(15);
       expect(r.rows).toHaveLength(3);
     });
 
     it('interactions.csv columns (31), 3 rows', async () => {
-      const r = await t.pg.query<InteractionExportRow>(SQL.interactions, [exp.id]);
+      const r = await t.raw<InteractionExportRow>(SQL.interactions, [exp.id]);
       interactionRows = r.rows;
       expect(columns(r)).toBe(EXPECT.interactions);
       expect(r.fields).toHaveLength(31);
@@ -653,11 +664,11 @@ describe('schema', () => {
       expect(done).toMatchObject({ initial_action1: 'שיתוף פעולה', final_action2: 'בגידה', window_index: 0 });
     });
 
-    it('events.csv columns (14), 7 rows', async () => {
-      const r = await t.pg.query<EventExportRow>(SQL.events, [exp.id]);
+    it('events.csv columns (16), 7 rows', async () => {
+      const r = await t.raw<EventExportRow>(SQL.events, [exp.id]);
       eventRows = r.rows;
       expect(columns(r)).toBe(EXPECT.events);
-      expect(r.fields).toHaveLength(14);
+      expect(r.fields).toHaveLength(16);
       expect(r.rows).toHaveLength(7);
     });
 
@@ -667,11 +678,29 @@ describe('schema', () => {
       // then come in either order: compare the labels without their order.
       expect(labels.toSorted()).toEqual(['שיתוף פעולה', 'שיתוף פעולה', 'בגידה'].toSorted());
     });
+
+    it("events participant_interaction_number and participant_is_test: the event participant's own (Q4)", () => {
+      for (const row of eventRows) {
+        expect(row.participant_interaction_number === null, row.event_type).toBe(row.participant_id === null);
+        expect(row.participant_is_test === null, row.event_type).toBe(row.participant_id === null);
+      }
+      // it1 pairs pA's first interaction with pB's third, which is pB's test interaction:
+      // interaction_number shows the lower number, the new columns each participant's own.
+      const own = (participantId: string): Array<[number, number | null, boolean | null]> =>
+        eventRows
+          .filter((x) => x.interaction_id === it1.id && x.participant_id === participantId)
+          .map((x) => [x.interaction_number, x.participant_interaction_number, x.participant_is_test]);
+      expect(own(pA.id)).toEqual([[1, 1, false]]);
+      expect(own(pB.id)).toEqual([
+        [1, 3, true],
+        [1, 3, true],
+      ]);
+    });
   });
 });
 
 describe('schema fixes', () => {
-  let t: TestDb;
+  let t: SchemaTestDb;
   let db: ClosableDb;
 
   // Rows that later checks reuse, in the order they are created.
@@ -684,7 +713,7 @@ describe('schema fixes', () => {
   let interaction: IdRow;
 
   beforeAll(async () => {
-    t = await createTestDb();
+    t = await createSchemaTestDb();
     db = t.db;
     // Fixtures: a submitted game.
     game = await one<IdRow>(
