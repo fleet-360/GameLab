@@ -2,7 +2,8 @@
  * The request pipeline behind every api/ file (and the local dev server): match the route, check
  * the variables it needs, check the session of an admin route or the token of a participant
  * route, parse the body, open the Db (a checked route opened it already), run the handler, write
- * JSON, and end the Db before returning (CLAUDE.md). Uses only Web-standard Request and Response.
+ * JSON, and end the Db before returning (CLAUDE.md). A streamed body (the CSV exports) keeps the
+ * Db until its last chunk instead. Uses only Web-standard Request and Response.
  */
 import type { Rng } from '../src/engine/index.js';
 import { readAdminSession, type AdminSession } from './auth.js';
@@ -58,6 +59,59 @@ export function jsonResponse(
   // 204 and 304 responses cannot carry a body.
   const payload = status === 204 || status === 304 ? null : JSON.stringify(body);
   return new Response(payload, { status, headers });
+}
+
+/**
+ * A streamed response: chunks are read from the handler's stream as the client takes them, and the
+ * Db is ended once, when the stream ends, fails or is cancelled. A failure after the status was sent
+ * cannot become an error response, so it errors the body: the client sees a broken transfer rather
+ * than a file that looks complete.
+ */
+function streamResponse(
+  status: number,
+  stream: AsyncIterable<string>,
+  extra: ReadonlyArray<readonly [string, string]>,
+  db: ClosableDb,
+  label: string,
+): Response {
+  const iterator = stream[Symbol.asyncIterator]();
+  const encoder = new TextEncoder();
+  let ended = false;
+  const endDb = async () => {
+    if (ended) return;
+    ended = true;
+    await db.end().catch((error: unknown) => {
+      console.error('Closing the database connection failed:', errorForLog(error));
+    });
+  };
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await iterator.next();
+        if (next.done) {
+          await endDb();
+          controller.close();
+        } else {
+          controller.enqueue(encoder.encode(next.value));
+        }
+      } catch (error) {
+        console.error(`${label} failed while streaming:`, errorForLog(error));
+        await endDb();
+        controller.error(error);
+      }
+    },
+    async cancel() {
+      try {
+        await iterator.return?.();
+      } finally {
+        await endDb();
+      }
+    },
+  });
+  const headers = new Headers();
+  for (const [name, value] of BASE_HEADERS) headers.set(name, value);
+  for (const [name, value] of extra) headers.set(name, value);
+  return new Response(body, { status, headers });
 }
 
 function errorResponse(status: number, code: ErrorCode, extra?: ReadonlyArray<readonly [string, string]>): Response {
@@ -134,6 +188,12 @@ export async function handleApiRequest(request: Request, options: ApiOptions): P
     db ??= options.openDb(options.env);
     const input = { params, query: url.searchParams, body, headers: request.headers };
     const result = await route.run(input, db, env, { session, participant, rng: options.rng ?? cryptoRng });
+    if (result.stream) {
+      const response = streamResponse(result.status, result.stream, result.headers ?? [], db, `${route.method} ${route.path}`);
+      // The stream owns the Db from here on and ends it.
+      db = undefined;
+      return response;
+    }
     return jsonResponse(result.status, result.body, result.headers);
   } catch (error) {
     if (error instanceof RequestError) return errorResponse(error.status, error.code);
