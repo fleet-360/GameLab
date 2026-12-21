@@ -47,26 +47,39 @@ describe('vercel.json', () => {
     expect((await filesUnder('public')).sort()).toEqual(['public/favicon.svg', 'public/robots.txt']);
   });
 
-  it('sends every admin path to api/admin.ts, and every other page to the frontend', async () => {
+  it('sends every admin path to api/admin.ts, every participant path to api/participant.ts, and every other page to the frontend', async () => {
     const { rewrites } = await readConfig();
     expect(rewrites).toEqual([
       { source: '/api/admin/:path*', destination: '/api/admin' },
+      { source: '/api/participant/:path*', destination: '/api/participant' },
       { source: '/((?!api/).*)', destination: '/index.html' },
     ]);
     const toAdmin = sourcePattern(rewrites[0]?.source ?? '');
-    const toPage = sourcePattern(rewrites[1]?.source ?? '');
-    const adminPaths = routes.filter((r) => r.group === 'admin').map((r) => r.path.replace(/:\w+/g, 'x'));
+    const toParticipant = sourcePattern(rewrites[1]?.source ?? '');
+    const toPage = sourcePattern(rewrites[2]?.source ?? '');
+    const pathsOf = (group: string) => routes.filter((r) => r.group === group).map((r) => r.path.replace(/:\w+/g, 'x'));
+    const adminPaths = pathsOf('admin');
+    const participantPaths = pathsOf('participant');
     expect(adminPaths.length).toBeGreaterThan(10);
+    expect(participantPaths.length).toBeGreaterThanOrEqual(5);
     for (const path of adminPaths) {
       expect(toAdmin.test(path), path).toBe(true);
+      expect(toParticipant.test(path), path).toBe(false);
+      expect(toPage.test(path), path).toBe(false);
+    }
+    // Stage 4 adds state and action to the same function.
+    for (const path of [...participantPaths, '/api/participant/state', '/api/participant/action']) {
+      expect(toParticipant.test(path), path).toBe(true);
+      expect(toAdmin.test(path), path).toBe(false);
       expect(toPage.test(path), path).toBe(false);
     }
     // Deep links load the app; an unknown API path stays an API 404, never the page.
     for (const page of ['/', '/games/new', '/experiments/abc/status', '/join/abc', '/admin-login']) {
       expect(toPage.test(page), page).toBe(true);
     }
-    for (const path of ['/api/health', '/api/participant/state', '/api/nothing']) {
+    for (const path of ['/api/health', '/api/nothing', '/api/participants']) {
       expect(toPage.test(path), path).toBe(false);
+      expect(toParticipant.test(path), path).toBe(false);
     }
   });
 });

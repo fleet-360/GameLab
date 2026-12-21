@@ -48,7 +48,8 @@ export interface LoginSource {
   readonly deviceId: string | null;
 }
 
-function hmac(key: string | Buffer, data: string): Buffer {
+/** HMAC-SHA256; also signs the participant tokens (server/participant-auth.ts). */
+export function hmac(key: string | Buffer, data: string): Buffer {
   return createHmac('sha256', key).update(data, 'utf8').digest();
 }
 
@@ -63,12 +64,12 @@ const keys = {
   password: (env: AdminEnv) => hmac(env.ADMIN_SESSION_SECRET, 'gamelab admin password check'),
 };
 
-function sign(key: Buffer, data: string): string {
+export function sign(key: Buffer, data: string): string {
   return hmac(key, data).toString('base64url');
 }
 
 /** Compares two signatures in constant time. */
-function sameSignature(actual: string, expected: string): boolean {
+export function sameSignature(actual: string, expected: string): boolean {
   const a = Buffer.from(actual, 'base64url');
   const b = Buffer.from(expected, 'base64url');
   return a.length === b.length && timingSafeEqual(a, b);
