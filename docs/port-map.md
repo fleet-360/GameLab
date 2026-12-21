@@ -1,6 +1,6 @@
 # Port map: Base44 to GameLab
 
-This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers. At the start of stage 1, Q19 was revised and Q4 extended. Porting the engine in stage 1 raised Q25-Q32, which are still open; the engine follows each proposal.
+This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers. At the start of stage 1, Q19 was revised and Q4 extended. Porting the engine in stage 1 raised Q25-Q32, settled at the start of stage 2.
 
 It was written in stage 0 and brought up to date in stage 1. Stage 0 also built the schema in `db/migrations` and its runner (`server/migrate.ts`), the database layer (`server/db`), the request pipeline (`server/http.ts`, `server/routes.ts`) and `/api/health`. Stage 1 ported the game engine to `src/engine` (see [The engine](#the-engine)). The other routes and the frontend port do not exist yet, so their route, handler and file names below are the plan for stages 2 to 6.
 
@@ -564,7 +564,7 @@ This section maps the Base44 server code to the port. That code is the 13 functi
 - CSV columns and format: "## CSV export"
 - screens, polling and client texts: "## Frontend: routes, screens and packages"
 - behaviour that changes because the reference contradicts the rules: "## Where the reference contradicts the rules"
-- Q1 to Q24: "## Open questions"
+- Q1 onward: "## Open questions"
 
 Reference citations are relative to `reference/base44`. Port paths are relative to the repo root. Handler, engine and server file names that `CLAUDE.md` does not fix are proposals.
 
@@ -2151,7 +2151,7 @@ These break no numbered rule.
 
 ## Open questions
 
-Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1. They are still open: the engine follows each proposal, and each moves to `docs/decisions.md` once settled.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Questions from stage 2 on start at Q33. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2179,14 +2179,14 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q22 | Limit failed admin logins? | 15 | Yes, 10 per address per 15 min |
 | Q23 | Researcher can release an identifier before the quiz? | 12 | Yes |
 | Q24 | Character rule for identifiers? | 12 | Yes, as proposed |
-| Q25 | Limits pass once exceeded, as in the reference? | 3, 5, 6, 7, 8 | Open; proposal: yes |
-| Q26 | At the same moment, a dropout first, then role 1? | 5, 6, 7 | Open; proposal: yes |
-| Q27 | Count the other player's limits passed by the time the ending is applied? | 6, 7 | Open; proposal: yes |
-| Q28 | Payoffs within ±100,000 with 2 decimals; conversion up to 100 with 6? | 11 | Open; proposal: yes |
-| Q29 | Count negative payoffs as 0 in the maximum payouts? | 11 | Open; proposal: yes |
-| Q30 | Pair the last partner again when nobody else is live? | 8 | Open; proposal: yes |
-| Q31 | Round amounts exactly, half away from zero? | 11 | Open; proposal: yes |
-| Q32 | The reference's two draws, learning interactions by own number? | 11 | Open; proposal: yes |
+| Q25 | Limits pass once exceeded, as in the reference? | 3, 5, 6, 7, 8 | Yes |
+| Q26 | At the same moment, a dropout first, then role 1? | 5, 6, 7 | Yes |
+| Q27 | Count the other player's limits passed by the time the ending is applied? | 6, 7 | Yes, with the 40 s silence limit kept for a second chance not yet shown |
+| Q28 | Payoffs within ±100,000 with 2 decimals; conversion up to 100 with 6? | 11 | Yes |
+| Q29 | Count negative payoffs as 0 in the maximum payouts? | 11 | Yes |
+| Q30 | Pair the last partner again when nobody else is live? | 8 | Yes |
+| Q31 | Round amounts exactly, half away from zero? | 11 | Yes |
+| Q32 | The reference's two draws, learning interactions by own number? | 11 | Yes |
 
 ### Q1: Initial decision never received
 
@@ -2409,16 +2409,17 @@ Which limit applies first when two fall on the same millisecond?
 When one player's limit ends the interaction, which of the other player's passed limits count?
 - Reference: one transition per call, so most of them are never recorded (`base44/shared/roundLogic.ts:369-480`, and rule 6 in "## Where the reference contradicts the rules").
 - Rules: 6 and 7, with Q20.
-- Proposal: as "Time and version" in "Interaction state machine" says, the other player's limits that have passed by `now`, the moment the ending is applied, apply as they would have in play, including ones that passed after the moment the interaction ended.
+- Proposal at stage 1: the other player's limits that have passed by `now`, the moment the ending is applied, apply as they would have in play, including ones that passed after the moment the interaction ended.
   - Their earliest passed limit comes first: a dropout limit drops them and a second deadline excludes them.
-  - A first deadline is recorded as `timeout_second_chance` and opens nothing. The second chance it would have opened was never shown, so once 45 s have passed since that deadline they are dropped as `turn_not_seen` (Q12). Before that, they return to the pool.
+  - A first deadline is recorded as `timeout_second_chance` and opens nothing. The second chance it would have opened was never shown, so once 45 s had passed since that deadline they were dropped as `turn_not_seen` (Q12). Before that, they returned to the pool.
   - Such an event's `occurred_at` can be later than `interactions.ended_at`.
 
   So the outcome depends on when the ending is applied; a player who is still polling applies it within seconds, before their own limits pass.
-- This is how the engine reads Q20's "silent": a player whose own limit has passed, as play would have applied it. A first deadline that comes before the 40 s silence limit replaces that limit with the second chance's 45 s. With a 60 s decision time, a player who last polled at 30 s counts as silent from 105 s, not from 70 s. When this question is settled, the Q20 row in `docs/decisions.md` gets a pointer to it.
+- Under that proposal, a first deadline that came before the 40 s silence limit replaced that limit with the second chance's 45 s, in play as well as after an ending. With a 60 s decision time, a player who last polled at 30 s counted as silent from 105 s, not from 70 s.
 - If no, either:
   - apply none of the other player's limits. Counting only those that passed by `ended_at` comes to the same thing: the ending is always the earliest limit, so none of theirs has passed by then. The other player then always returns to the pool, which reverses Q20; or
   - judge silence by the heartbeat alone: a player with no heartbeat for 40 s by `now` is dropped as `no_heartbeat`, even when their first deadline came first.
+- Settled at the start of stage 2: yes, with the second alternative for the second chance. The 40 s silence limit keeps counting when a missed first deadline opens a second chance. While that second chance has not been shown, the player's limits are 45 s from the missed deadline and 40 s after their last heartbeat, whichever passes first, and the step after an ending applies the same limits. Before, a player who left during the initial choice held their partner for 45 s after their first deadline: 75 s with 30 s decisions, 84 s with 39 s, and 105 s with 60 s and a last call at 30 s. Now the partner is released 40 s after the leaver's last call: at 40 s with a last call at 0 s, whatever the decision time, and at 70 s with a last call at 30 s. Turns are unchanged: a player who left while waiting still gets 45 s from when their turn opens (rule 7, Q1). Q20's "silent" now means a player whose own limit has passed under these limits; the Q20 row in `docs/decisions.md` points here.
 
 ### Q28: Ranges for payoffs and conversion rates
 

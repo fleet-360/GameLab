@@ -59,7 +59,7 @@ scripts/             command-line entry points (migrate, dev-api; seed later)
 tests/               Vitest
 e2e/                 Playwright
 docs/port-map.md     Base44 -> new app map, and reference contradictions
-docs/decisions.md    answers to Q1-Q24, marked where they affect a game rule or export column
+docs/decisions.md    answers to Q1-Q32, marked where they affect a game rule or export column
 docs/private/        gitignored client material
 reference/base44/    Base44 export, read-only
 .github/workflows/   CI: lint, typecheck, test:coverage and test:e2e; the schema tests on Postgres 18
@@ -106,7 +106,7 @@ Conventions that follow from these:
 15. Admin: one shared password (ADMIN_PASSWORD), checked on the server for every admin route, with a signed httpOnly session cookie.
 16. Per-experiment cap on concurrent participants (default 60). When full, the join page shows "הניסוי מלא כרגע, נסו שוב בעוד כמה דקות".
 
-Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q24, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
+Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q32, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
 
 ## Export columns (UTF-8 with BOM; keep these names)
 
