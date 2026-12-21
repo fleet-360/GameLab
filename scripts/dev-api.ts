@@ -38,20 +38,59 @@ async function send(response: Response, res: ServerResponse): Promise<void> {
   res.end(Buffer.from(await response.arrayBuffer()));
 }
 
+/**
+ * End-to-end test hook (playwright.config.ts): with E2E_TEST_HOOKS=1, POST /__e2e/participant
+ * inserts a participant directly, as stage 3's join will, so a test can check what a join freezes
+ * (Q6). It lives outside /api and outside server/routes.ts, so no deployment has it, and the
+ * server refuses to start with it on anything but an in-memory PGlite.
+ */
+const testHooks = process.env.E2E_TEST_HOOKS === '1';
+if (testHooks && (process.env.DATABASE_URL?.trim() || !process.env.PGLITE_DATA_DIR?.startsWith('memory://'))) {
+  throw new Error('E2E_TEST_HOOKS=1 needs PGLITE_DATA_DIR=memory:// and no DATABASE_URL.');
+}
+
 const local = await openLocalDb();
 console.log(`Database: ${local.label}.`);
 const openDb = local.open;
+
+async function testHook(url: URL, method: string, body: Buffer | undefined, res: ServerResponse): Promise<void> {
+  if (method !== 'POST' || url.pathname !== '/__e2e/participant' || body === undefined) {
+    res.statusCode = 404;
+    res.end();
+    return;
+  }
+  const input = JSON.parse(body.toString('utf8')) as { experiment_id: string; identifier: string; window_index?: number };
+  const db = openDb(process.env);
+  try {
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO participants (experiment_id, window_id, identifier)
+       SELECT w.experiment_id, w.id, $2 FROM participation_windows w
+        WHERE w.experiment_id = $1 AND w.window_index = $3
+       RETURNING id`,
+      [input.experiment_id, input.identifier, input.window_index ?? 0],
+    );
+    res.statusCode = rows.length > 0 ? 201 : 404;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(rows[0] ?? { error: 'no such window' }));
+  } finally {
+    await db.end();
+  }
+}
 
 const server = createServer((req, res) => {
   void (async () => {
     try {
       const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+      const method = req.method ?? 'GET';
+      if (testHooks && url.pathname.startsWith('/__e2e/')) {
+        await testHook(url, method, method === 'GET' ? undefined : await readAll(req), res);
+        return;
+      }
       if (!url.pathname.startsWith('/api/')) {
         res.statusCode = 404;
         res.end('Only /api/* is served here.');
         return;
       }
-      const method = req.method ?? 'GET';
       const body = method === 'GET' || method === 'HEAD' ? undefined : await readAll(req);
       const request = new Request(url, { method, headers: toHeaders(req), body });
       await send(await handleApiRequest(request, { env: process.env, openDb }), res);
