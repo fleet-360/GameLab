@@ -4,12 +4,17 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 
+/**
+ * Runs a package script with the pnpm that started this one. pnpm sets npm_execpath to itself:
+ * a JavaScript file that Node runs, or a native executable (pnpm 11 and later through corepack),
+ * which runs as it is. Without it, pnpm from PATH.
+ */
 function run(script: string): ChildProcess {
-  // pnpm sets npm_execpath to itself for the scripts it runs, so this works without pnpm on PATH.
   const pnpm = process.env.npm_execpath;
-  return pnpm
+  if (!pnpm) return spawn('pnpm', ['run', script], { stdio: 'inherit', shell: true });
+  return /\.[cm]?js$/i.test(pnpm)
     ? spawn(process.execPath, [pnpm, 'run', script], { stdio: 'inherit' })
-    : spawn('pnpm', ['run', script], { stdio: 'inherit', shell: true });
+    : spawn(pnpm, ['run', script], { stdio: 'inherit' });
 }
 
 const children = [run('dev:api'), run('dev:web')];
