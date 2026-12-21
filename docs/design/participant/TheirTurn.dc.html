@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Other player's turn</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes gl-dots{from{opacity:.25}to{opacity:1}}
+.gl-d{animation:gl-dots .8s ease-in-out infinite alternate}
+.gl-d2{animation-delay:.27s}.gl-d3{animation-delay:.54s}
+@media (prefers-reduced-motion: reduce){.gl-d{animation:none}}
+</style>
+</helmet>
+<div dir="rtl" style="width: 390px; height: 844px; box-sizing: border-box; background: #EEF1FF; font-family: Heebo, sans-serif; color: #1F2430; display: flex; flex-direction: column; padding: 20px 20px 24px; gap: 14px">
+  <div style="display: flex; align-items: center; gap: 12px">
+    <div style="flex: 1; height: 14px; background: #D9DFF7; border-radius: 99px; overflow: hidden"><div style="width: 25%; height: 100%; background: #15875A; border-radius: 99px"></div></div>
+    <span style="font: 700 14px Rubik, sans-serif; color: #4A5380">1 מתוך 4</span>
+  </div>
+  <div style="background: #3F5FE0; color: #fff; border-radius: 22px; padding: 14px 16px; box-shadow: 0 5px 0 #2B45B0; display: flex; align-items: center; gap: 14px">
+    <div style="width: 60px; height: 60px; flex: none; border-radius: 50%; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; gap: 5px" aria-label="השחקן השני מחליט">
+      <i class="gl-d" style="width: 9px; height: 9px; border-radius: 50%; background: #fff"></i><i class="gl-d gl-d2" style="width: 9px; height: 9px; border-radius: 50%; background: #fff"></i><i class="gl-d gl-d3" style="width: 9px; height: 9px; border-radius: 50%; background: #fff"></i>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <span style="font: 800 24px Rubik, sans-serif">התור של השחקן השני</span>
+      <span style="font-size: 15px">הוא מחליט אם לשנות · נותרו לו <span dir="ltr">0:26</span></span>
+    </div>
+  </div>
+  <div style="background: #fff; border: 2px solid #D9DFF7; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; font-size: 15px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#15875A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+    <span>שינית ל־<b>בגידה</b>. עכשיו הוא יכול להגיב.</span>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+    <div style="background: #fff; border: 3px solid #E3E6EF; border-radius: 18px; padding: 12px; display: flex; flex-direction: column; gap: 4px; text-align: center">
+      <span style="font-size: 13px; color: #5A6275">את/ה</span>
+      <span style="font: 800 18px Rubik, sans-serif">בגידה</span>
+      <span style="font: 800 30px Rubik, sans-serif; color: #12603C">2 <span style="font: 500 14px Heebo, sans-serif">נק׳</span></span>
+    </div>
+    <div style="background: #fff; border: 3px solid #3F5FE0; border-radius: 18px; padding: 12px; display: flex; flex-direction: column; gap: 4px; text-align: center">
+      <span style="font-size: 13px; color: #5A6275">השחקן השני · מחליט</span>
+      <span style="font: 800 18px Rubik, sans-serif">בגידה</span>
+      <span style="font: 800 30px Rubik, sans-serif; color: #3B4CB8">2 <span style="font: 500 14px Heebo, sans-serif">נק׳</span></span>
+    </div>
+  </div>
+  <div style="background: #fff; border: 2px solid #D9DFF7; border-radius: 16px; overflow: hidden; font-size: 13px; text-align: center">
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #E3E8FC; font-weight: 700; color: #4A5163"><span style="padding: 6px 2px">הבחירה שלך</span><span style="padding: 6px 2px">השחקן האחר</span><span style="padding: 6px 2px">הנקודות שלך</span><span style="padding: 6px 2px">הנקודות שלו</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid #D9DFF7"><span style="padding: 6px 2px">שיתוף פעולה</span><span style="padding: 6px 2px">שיתוף פעולה</span><span style="padding: 6px 2px">3</span><span style="padding: 6px 2px">3</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid #D9DFF7"><span style="padding: 6px 2px">שיתוף פעולה</span><span style="padding: 6px 2px">בגידה</span><span style="padding: 6px 2px">1</span><span style="padding: 6px 2px">4</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid #D9DFF7"><span style="padding: 6px 2px">בגידה</span><span style="padding: 6px 2px">שיתוף פעולה</span><span style="padding: 6px 2px">4</span><span style="padding: 6px 2px">1</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid #D9DFF7; background: #D6DEFE; font-weight: 700"><span style="padding: 6px 2px">בגידה</span><span style="padding: 6px 2px">בגידה</span><span style="padding: 6px 2px">2</span><span style="padding: 6px 2px">2</span></div>
+  </div>
+  <div style="flex: 1"></div>
+  <div style="box-sizing: border-box; width: 100%; min-height: 58px; border-radius: 18px; background: #D9DFF7; color: #3A4470; display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px 14px; font: 700 16px/1.35 Rubik, sans-serif">אין צורך ללחוץ. אם הוא ישנה, התור יחזור אליך.</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

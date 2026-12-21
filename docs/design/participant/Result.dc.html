@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Interaction result</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div dir="rtl" style="width: 390px; height: 844px; box-sizing: border-box; background: #F6F7FB; font-family: Heebo, sans-serif; color: #1F2430; display: flex; flex-direction: column; padding: 20px 20px 24px; gap: 18px">
+  <div style="display: flex; align-items: center; gap: 12px">
+    <div style="flex: 1; height: 14px; background: #E3E6EF; border-radius: 99px; overflow: hidden"><div style="width: 50%; height: 100%; background: #15875A; border-radius: 99px"></div></div>
+    <span style="font: 700 14px Rubik, sans-serif; color: #5A6275">2 מתוך 4</span>
+  </div>
+  <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center">
+    <div style="width: 96px; height: 96px; border-radius: 50%; background: #15875A; box-shadow: 0 6px 0 #0E6542; display: flex; align-items: center; justify-content: center">
+      <svg width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <h1 style="margin: 0; font: 800 28px Rubik, sans-serif">האינטראקציה הסתיימה</h1>
+      <p style="margin: 0; font-size: 16px; color: #4A5163">השחקן השני השאיר את הבחירה שלו, ולכן זו התוצאה הסופית.</p>
+    </div>
+    <div style="width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+      <div style="background: #fff; border: 3px solid #15875A; border-radius: 18px; padding: 14px 10px; display: flex; flex-direction: column; gap: 4px">
+        <span style="font-size: 13px; color: #5A6275">את/ה בחרת</span>
+        <span style="font: 800 18px Rubik, sans-serif">בגידה</span>
+        <span style="font: 800 34px Rubik, sans-serif; color: #12603C">2 <span style="font: 500 14px Heebo, sans-serif">נק׳</span></span>
+      </div>
+      <div style="background: #fff; border: 3px solid #E3E6EF; border-radius: 18px; padding: 14px 10px; display: flex; flex-direction: column; gap: 4px">
+        <span style="font-size: 13px; color: #5A6275">השחקן השני בחר</span>
+        <span style="font: 800 18px Rubik, sans-serif">בגידה</span>
+        <span style="font: 800 34px Rubik, sans-serif; color: #3B4CB8">2 <span style="font: 500 14px Heebo, sans-serif">נק׳</span></span>
+      </div>
+    </div>
+    <div style="background: #EEF0F6; border-radius: 14px; padding: 10px 14px; font-size: 14px; color: #4A5163">זו הייתה אינטראקציית למידה. נשארו עוד 2 אינטראקציות, האחרונה היא אינטראקציית המבחן.</div>
+  </div>
+  <button style="all: unset; cursor: pointer; box-sizing: border-box; width: 100%; height: 58px; border-radius: 18px; background: #15875A; box-shadow: 0 5px 0 #0E6542; color: #fff; text-align: center; font: 800 20px/58px Rubik, sans-serif">לאינטראקציה הבאה (8)</button>
+  <span style="margin-top: -8px; font-size: 13px; color: #5A6275; text-align: center">המעבר יקרה לבד בעוד 8 שניות</span>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
