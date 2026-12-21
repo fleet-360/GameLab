@@ -43,6 +43,8 @@ export const ERROR_TEXT = {
   stale_chance: 'הזמן לבחירה נגמר לפני שהיא נקלטה.',
   not_seen: 'ההחלטה עוד לא הוצגה לכם. בדקו את המצב העדכני ובחרו שוב.',
   invalid_action: 'הפעולה שנבחרה אינה חלק מהמשחק.',
+  // The cron route (GET /api/sweep).
+  sweep_unauthorized: 'נדרש המפתח של הניקוי המתוזמן.',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_TEXT;

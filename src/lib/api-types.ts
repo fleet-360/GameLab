@@ -252,6 +252,18 @@ export interface GameReply extends ParticipantProgress {
   view: PlayerView;
 }
 
+/** GET /api/sweep, the cron call: what one pass over every experiment did. */
+export interface SweepReply {
+  /** Experiments with interactions in progress or participants waiting. */
+  experiments: number;
+  /** Those this call swept; the others were swept by a request in the last 15 seconds. */
+  swept: number;
+  /** Interactions a due limit changed. */
+  interactions: number;
+  /** Waiting participants dropped by rule 9. */
+  dropped: number;
+}
+
 /** POST /api/admin/experiments/:id/participants/release (Q23) */
 export interface ReleaseReply {
   released: { identifier: string };

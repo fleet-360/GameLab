@@ -1,10 +1,12 @@
 // Live play through the real pipeline on PGlite: the state and action routes
 // (server/handlers/participant-play.ts) and changeInteraction (server/interactions.ts), what an
-// ended interaction does to both players, the payment, and the interaction step of the sweep.
-// Time limits are reached by moving an interaction's clock back (rewind), as the stage 3 tests
-// move heartbeats back.
+// ended interaction does to both players, the payment, and the interaction step of the sweep with
+// its cron route. Time limits are reached by moving an interaction's clock back (rewind), as the
+// stage 3 tests move heartbeats back.
+import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pgliteDb } from '../server/db/pglite.js';
+import { handleApiRequest } from '../server/http.js';
 import { cryptoRng } from '../server/random.js';
 import { sweepExperiment } from '../server/sweep.js';
 import type { GameReply, PlayerView } from '../src/lib/api-types.js';
@@ -546,5 +548,48 @@ describe('the sweep, step 1 (CLAUDE.md "Sweep")', () => {
     expect((await interactionRow(left.interactionId)).status).toBe('incomplete');
     const after = await interactionRow(live.interactionId);
     expect([after.version, after.event_seq]).toEqual([before.version, before.event_seq]);
+  });
+});
+
+describe('the cron route (GET /api/sweep)', () => {
+  const secret = randomBytes(32).toString('base64url');
+  const call = (headers: Record<string, string>, cronEnv: Record<string, string | undefined> = { CRON_SECRET: secret }) =>
+    handleApiRequest(new Request('http://localhost/api/sweep', { headers }), { group: 'sweep', env: cronEnv, openDb: open });
+
+  it('needs the secret as a bearer token', async () => {
+    const wrong: Array<Record<string, string>> = [
+      {},
+      { authorization: `Bearer ${secret}x` },
+      { authorization: secret },
+      { authorization: `Basic ${secret}` },
+    ];
+    for (const headers of wrong) {
+      const response = await call(headers);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: expect.any(String) as string, code: 'sweep_unauthorized' });
+    }
+  });
+
+  it('fails closed without a valid secret', async () => {
+    for (const cron of [undefined, '', 'short']) {
+      const response = await call({ authorization: `Bearer ${cron ?? ''}` }, { CRON_SECRET: cron });
+      expect(response.status).toBe(500);
+      expect(((await response.json()) as { code: string }).code).toBe('misconfigured');
+    }
+  });
+
+  it('sweeps every experiment with something to sweep, through the same claim', async () => {
+    const x = await fixture();
+    const p = await pair(x, ['c-1', 'c-2']);
+    await rewind(p.interactionId, 46);
+    await t.db.query('UPDATE experiments SET swept_at = NULL');
+    const response = await call({ authorization: `Bearer ${secret}` });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { experiments: number; swept: number; interactions: number; dropped: number };
+    expect(body.swept).toBe(body.experiments);
+    expect(body.interactions).toBeGreaterThanOrEqual(1);
+    expect((await interactionRow(p.interactionId)).status).toBe('incomplete');
+    const again = (await (await call({ authorization: `Bearer ${secret}` })).json()) as { swept: number };
+    expect(again.swept).toBe(0);
   });
 });

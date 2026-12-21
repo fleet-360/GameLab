@@ -32,6 +32,7 @@ import { health } from './handlers/health.js';
 import { join, participantSession, publicExperiment, submitQuiz } from './handlers/participant-entry.js';
 import { lobby } from './handlers/participant-lobby.js';
 import { gameAction, gameState } from './handlers/participant-play.js';
+import { CRON_ENV, cronSweep } from './handlers/sweep.js';
 import type { AdminHandler, Handler, HandlerResult, ParticipantHandler, RequestInput } from './handlers/types.js';
 import { PARTICIPANT_ENV, type ParticipantAuth } from './participant-auth.js';
 
@@ -172,6 +173,8 @@ export const routes: readonly Route[] = [
   // Live play (stage 4), in the same function as the rest of the participant traffic.
   participantRoute('POST', '/api/participant/state', gameState),
   participantRoute('POST', '/api/participant/action', gameAction),
+  // The scheduled sweep (stage 4): CRON_SECRET as a bearer token, failing closed without it.
+  route('GET', '/api/sweep', CRON_ENV, cronSweep),
 ];
 
 export type RouteMatch =

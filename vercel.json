@@ -11,5 +11,8 @@
     { "source": "/api/admin/:path*", "destination": "/api/admin" },
     { "source": "/api/participant/:path*", "destination": "/api/participant" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ],
+  "crons": [
+    { "path": "/api/sweep", "schedule": "0 3 * * *" }
   ]
 }
