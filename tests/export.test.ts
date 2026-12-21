@@ -313,6 +313,30 @@ describe('a whole class, exported (spec sections 13 and 14)', () => {
     expect(spec13Problems(checkSpec13(duringSession, { experimentId: x, experimentTitle: TITLE, conversion: CONVERSION }))).toEqual([]);
   });
 
+  it('allows files downloaded seconds apart to differ on an interaction in progress, and only then', () => {
+    // interactions.csv taken just before the second initial choice, events.csv just after it, and
+    // participants.csv before a newcomer passed the check and was matched.
+    const running = duringSession.interactions.find((i) => i.status === 'in_progress');
+    expect(running?.initial_action2).not.toBe('');
+    const skewed = {
+      ...duringSession,
+      interactions: duringSession.interactions.map((i) =>
+        i === running ? { ...i, initial_action2_index: '', initial_action2: '', first_mover: '' } : i,
+      ),
+      participants: duringSession.participants.map((p) =>
+        p.participant_id === running?.participant2_id ? { ...p, status: 'entering', quiz_passed: 'false' } : p,
+      ),
+    };
+    const context = { experimentId: x, experimentTitle: TITLE, conversion: CONVERSION };
+    const failing = checkSpec13(skewed, context).filter((entry) => entry.problems.length > 0).map((entry) => entry.item);
+    expect(failing).toEqual([6, 7, 15]);
+    expect(spec13Problems(checkSpec13(skewed, { ...context, live: true }))).toEqual([]);
+    // A settled interaction is still compared with its events in live mode.
+    const done = duringSession.interactions.find((i) => i.status === 'completed');
+    const broken = { ...duringSession, interactions: duringSession.interactions.map((i) => (i === done ? { ...i, change_count: '9' } : i)) };
+    expect(spec13Problems(checkSpec13(broken, { ...context, live: true })).join('\n')).toContain('item 13');
+  });
+
   it('pages through the rows in the same order whatever the page size', async () => {
     for (const file of EXPORT_FILES) {
       const db = pgliteDb(t.pg);

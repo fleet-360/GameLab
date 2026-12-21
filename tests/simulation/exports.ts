@@ -63,7 +63,7 @@ export async function checkExportsDuring(
   problems: string[],
 ): Promise<void> {
   const files = await downloadExports(researcher, context.experimentId, problems, 'during the session');
-  if (files) problems.push(...spec13Problems(checkSpec13(files, context)).map((p) => `during the session: ${p}`));
+  if (files) problems.push(...spec13Problems(checkSpec13(files, { ...context, live: true })).map((p) => `during the session: ${p}`));
 }
 
 const text = (value: string | null | undefined) => value ?? '';

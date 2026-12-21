@@ -91,6 +91,12 @@ export interface Spec13Context {
   experimentTitle: string;
   /** Shekels per point, as stored. */
   conversion: string;
+  /**
+   * Files downloaded while play goes on. The three files are separate downloads, so an interaction
+   * in progress may have moved on between them: its row is not compared with its events, and a
+   * participant who passed the check between two downloads is not taken to have played unpassed.
+   */
+  live?: boolean;
 }
 
 /**
@@ -110,6 +116,8 @@ export function checkSpec13(files: ExportFiles, context: Spec13Context): Spec13I
   const participantById = new Map(participants.map((p) => [p.participant_id, p]));
   const interactionById = new Map(interactions.map((i) => [i.interaction_id, i]));
   const isFlag = (v: string | undefined) => v === 'test' || v === 'learning';
+  /** Whether an interaction's row can be compared with its events (see Spec13Context.live). */
+  const settled = (i: CsvRow) => context.live !== true || i.status !== 'in_progress';
 
   // 1: the identifier, which also prevents a second participation.
   item(1, ['participants.identifier', 'interactions.participant1_identifier', 'interactions.participant2_identifier', 'events.participant_identifier'], (fail) => {
@@ -189,6 +197,7 @@ export function checkSpec13(files: ExportFiles, context: Spec13Context): Spec13I
   item(6, ['interactions.initial_action1_index', 'interactions.initial_action1', 'interactions.initial_action2_index', 'interactions.initial_action2', 'events.action_label'], (fail) => {
     let checked = 0;
     for (const i of interactions) {
+      if (!settled(i)) continue;
       for (const side of ['1', '2']) {
         const choice = (byInteraction.get(i.interaction_id ?? '') ?? []).find((e) => e.event_type === 'initial_choice' && e.participant_id === i[`participant${side}_id`]);
         const index = i[`initial_action${side}_index`], label = i[`initial_action${side}`];
@@ -208,6 +217,7 @@ export function checkSpec13(files: ExportFiles, context: Spec13Context): Spec13I
   item(7, ['interactions.first_mover'], (fail) => {
     let checked = 0;
     for (const i of interactions) {
+      if (!settled(i)) continue;
       const phase = (byInteraction.get(i.interaction_id ?? '') ?? []).some((e) => e.event_type === 'phase');
       if (i.mode === 'single' && i.first_mover !== '') fail(`one-shot interaction ${i.interaction_id} has a first mover`);
       if (i.mode === 'reactive' && phase) {
@@ -286,6 +296,7 @@ export function checkSpec13(files: ExportFiles, context: Spec13Context): Spec13I
   // 13: the number of changes until the end.
   item(13, ['interactions.change_count'], (fail) => {
     for (const i of interactions) {
+      if (!settled(i)) continue;
       const changes = (byInteraction.get(i.interaction_id ?? '') ?? []).filter((e) => e.event_type === 'change').length;
       if (Number(i.change_count) !== changes) fail(`interaction ${i.interaction_id}: change_count ${i.change_count}, ${changes} change events`);
     }
@@ -329,7 +340,9 @@ export function checkSpec13(files: ExportFiles, context: Spec13Context): Spec13I
       // Passing ends the check, so a pass is always the last attempt: quiz_attempts is its number.
       if (p.quiz_passed === 'true' && attempts < 1) fail(`participant ${p.participant_id} passed with no attempt`);
       if (p.reason === 'quiz_failed' && (attempts !== 2 || p.quiz_passed !== 'false')) fail(`participant ${p.participant_id} failed the check with ${attempts} attempts`);
-      const played = Number(p.completed_interactions) > 0 || interactions.some((i) => i.participant1_id === p.participant_id || i.participant2_id === p.participant_id);
+      const inPool = p.status === 'waiting' || p.status === 'playing' || p.status === 'done';
+      const matched = context.live !== true && interactions.some((i) => i.participant1_id === p.participant_id || i.participant2_id === p.participant_id);
+      const played = inPool || Number(p.completed_interactions) > 0 || matched;
       if (played && p.quiz_passed !== 'true') fail(`participant ${p.participant_id} played without passing`);
     }
     return participants.length;
