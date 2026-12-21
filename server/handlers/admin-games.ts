@@ -121,6 +121,23 @@ function gameParams(game: GameFields): (string | boolean)[] {
   ];
 }
 
+/**
+ * Inserts a validated game and its questions as a draft, and returns its id. The seed uses it too
+ * (server/seed.ts), for the example games.
+ */
+export async function insertGame(tx: Tx, game: GameFields, isExample = false): Promise<string> {
+  const { rows } = await tx.query<{ id: string }>(
+    `INSERT INTO games (title, description, actions1, actions2, payoffs, conversion, instructions, show_table, is_example)
+     VALUES ($1, $2, ${textArray('$3::jsonb')}, ${textArray('$4::jsonb')}, $5::jsonb, $6::numeric, $7, $8, $9)
+     RETURNING id`,
+    [...gameParams(game), isExample],
+  );
+  const id = rows[0]?.id;
+  if (id === undefined) throw new Error('INSERT ... RETURNING gave no row');
+  await insertQuestions(tx, id, game.questions);
+  return id;
+}
+
 /** The stored game as the editor would send it, for validation before a transition. */
 function asInput(game: Game): GameFields {
   return {
@@ -164,15 +181,7 @@ export const createGame: AdminHandler = async (input, { db }) => {
   if (!checked.ok) return invalid(checked.errors);
   const { game } = checked;
   return db.transaction(async (tx) => {
-    const { rows } = await tx.query<{ id: string }>(
-      `INSERT INTO games (title, description, actions1, actions2, payoffs, conversion, instructions, show_table)
-       VALUES ($1, $2, ${textArray('$3::jsonb')}, ${textArray('$4::jsonb')}, $5::jsonb, $6::numeric, $7, $8)
-       RETURNING id`,
-      gameParams(game),
-    );
-    const id = rows[0]?.id;
-    if (id === undefined) throw new Error('INSERT ... RETURNING gave no row');
-    await insertQuestions(tx, id, game.questions);
+    const id = await insertGame(tx, game);
     return { status: 201, body: { game: await mustReadGame(tx, id) } };
   });
 };
@@ -284,15 +293,7 @@ export const duplicateGame: AdminHandler = async (input, { db }) => {
     const source = await readGame(tx, id);
     if (!source) return notFound();
     const copy = { ...asInput(source), title: `${source.title} (עותק)` };
-    const { rows } = await tx.query<{ id: string }>(
-      `INSERT INTO games (title, description, actions1, actions2, payoffs, conversion, instructions, show_table)
-       VALUES ($1, $2, ${textArray('$3::jsonb')}, ${textArray('$4::jsonb')}, $5::jsonb, $6::numeric, $7, $8)
-       RETURNING id`,
-      gameParams(copy),
-    );
-    const newId = rows[0]?.id;
-    if (newId === undefined) throw new Error('INSERT ... RETURNING gave no row');
-    await insertQuestions(tx, newId, copy.questions);
+    const newId = await insertGame(tx, copy);
     return { status: 201, body: { game: await mustReadGame(tx, newId) } };
   });
 };
