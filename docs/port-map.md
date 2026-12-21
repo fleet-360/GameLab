@@ -408,7 +408,8 @@ event_type keeps its names. 'match' is dropped because nothing writes it.
 
 ## CSV export
 
-- **Port.** Three admin routes: `GET /api/admin/experiments/:id/export/{participants|interactions|events}.csv`. Each route checks the admin cookie, runs the lazy sweep so that due timeouts and dropouts appear, then streams one file. The CSV code lives in `server/export`.
+- **Port.** Three admin routes: `GET /api/admin/experiments/:id/export/{participants|interactions|events}.csv`. Each route checks the admin cookie, runs the lazy sweep so that due timeouts and dropouts appear, then streams one file. The CSV code lives in `server/export`. Built in stage 5; [`docs/data-dictionary.md`](data-dictionary.md) is the researcher's description of every column and its values.
+- **Streaming.** A handler may return `stream`, an async iterable of text chunks (`server/handlers/types.ts`). `server/http.ts` then hands the request's `Db` to the stream, which ends it when the last chunk is read, when a chunk fails, or when the client cancels. A failure after the status was sent errors the body, so the client sees a broken transfer, never a file that looks complete. Rows are read in keyset pages of 1000, each its own query, so no transaction stays open while the client reads. The key is the sort order below; its time is passed back as Postgres text and cast to `timestamptz`, so microseconds are kept. Every row that existed when the download began appears once; the three files are separate downloads, so taken during a session they can differ by a few seconds of play.
 - **Reference.** One exportData call builds all three files as strings (`base44/functions/exportData/entry.ts:16-31`). The browser then saves them (`src/pages/ExperimentStatus.jsx:28-38`).
 - **Columns.** Names and order follow CLAUDE.md. They match the reference builders, plus four new columns at the end of interactions.csv and two at the end of events.csv (Q4). Draft queries for all three files, run on PGlite against the migrations, return exactly these columns in this order. The "Port source" column below comes from those queries.
 - **Rows.** Each file covers the whole experiment, whatever the status of each row, as in the reference (`base44/functions/exportData/entry.ts:17-19`).
@@ -524,7 +525,7 @@ How seen_at changes:
 | Numbers | `String(n)` (`base44/shared/gameLogic.ts:61`): `.` as decimal point, no thousands separator, no trailing zeros (`0.4`), `-` for negatives. Payment is rounded to 2 decimals first (`base44/shared/gameLogic.ts:40`) | The same. Postgres drivers return numeric values as text (PGlite gives `0.40` for 0.4 in numeric(10,2)), so the writer converts them through Number first |
 | Times | Stored strings. The functions write them with `toISOString()` (`base44/shared/roundLogic.ts:14-16`, `base44/shared/matchmaking.ts:84`), for example `2026-03-01T09:30:00.000Z`. created_date is in Base44's own format, unknown from the export | ISO 8601 UTC with milliseconds, in the same `toISOString()` shape, created_date included. Times come from the database clock, not the function's. Postgres's text form (`2026-03-01 09:30:00.123+00`) must not reach the file |
 | File names | `<experiment title>_interactions.csv`, `_events.csv` and `_participants.csv`, saved 500 ms apart (`src/pages/ExperimentStatus.jsx:36-38`) | The same names, sent in Content-Disposition with RFC 5987 encoding (`filename*=UTF-8''...`), because titles are Hebrew |
-| Content type | A Blob of type `text/csv;charset=utf-8` (`src/pages/ExperimentStatus.jsx:28`) | `text/csv; charset=utf-8` (proposed) |
+| Content type | A Blob of type `text/csv;charset=utf-8` (`src/pages/ExperimentStatus.jsx:28`) | `text/csv; charset=utf-8` |
 | Counts | Shown after the download (`src/pages/ExperimentStatus.jsx:39`) | Not in the files; see "## Frontend: routes, screens and packages" |
 
 Missing values:
@@ -783,6 +784,8 @@ Port:
   - the `entering` participants: identifier, join time, last call, and whether they have a quiz attempt, so the researcher can release one (Q23)
   - live participants (heartbeat in the last 30 s)
   - `swept_at`
+  - each window with its state (upcoming, joining, session, ended) and its participant count
+  - the interactions in progress: each side's identifier, own number and test flag (rule 8), last call, the phase and the turn holder
 
 #### exportData
 
@@ -799,7 +802,8 @@ Mapping: → `GET /api/admin/experiments/:id/export/:file` (`exportCsv`), one fi
 Port:
 - Auth: the cookie; a failure gets 401.
 - Runs the lazy sweep first.
-- Queries rows in a fixed order and streams them as CSV, with the BOM added by the server and no row limit.
+- Queries rows in a fixed order and streams them as CSV, with the BOM added by the server and no row limit (see "Streaming" in "## CSV export").
+- An unknown file name gets 404 `not_found`; an unknown experiment 404 `experiment_not_found`.
 - `end_reason` comes from the interaction row, not from events.
 - Columns and format: "## CSV export".
 
@@ -1779,8 +1783,8 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 | `src/pages/ExperimentEditor.jsx:10`, `src/pages/ExperimentStatus.jsx:14` | `adminCall('adminExperiments', {action: 'get'})` | `admin.getExperiment(id)` | `GET /api/admin/experiments/:id` |
 | `src/components/lab/ExperimentForm.jsx:22` | `adminCall('adminExperiments', {action: 'save'})` | `admin.createExperiment(e)` or `admin.updateExperiment(id, e)` | `POST /api/admin/experiments`; `PUT /api/admin/experiments/:id` |
 | `src/pages/Experiments.jsx:11`, `src/pages/ExperimentStatus.jsx:24` | `adminCall('adminExperiments', {action: 'set_status'})` | `admin.setExperimentStatus(id, status)` | `PATCH /api/admin/experiments/:id/status` |
-| `src/pages/ExperimentStatus.jsx:17` | `adminCall('experimentOverview')` | `admin.getExperimentStatus(id)` | `GET /api/admin/experiments/:id/status` |
-| `src/pages/ExperimentStatus.jsx:34` | `functions.invoke('exportData')` with the password from sessionStorage (`:33`); bypasses `adminCall` | `admin.exportUrl(id, table)`: plain links | `GET /api/admin/experiments/:id/export/participants.csv`, `interactions.csv`, `events.csv` |
+| `src/pages/ExperimentStatus.jsx:17` | `adminCall('experimentOverview')` | `admin.experimentMonitor(id)` | `GET /api/admin/experiments/:id/status` |
+| `src/pages/ExperimentStatus.jsx:34` | `functions.invoke('exportData')` with the password from sessionStorage (`:33`); bypasses `adminCall` | `admin.exportUrl(id, file)`: plain links | `GET /api/admin/experiments/:id/export/participants.csv`, `interactions.csv`, `events.csv` |
 | new in the port | none | `admin.releaseParticipant(id, identifier)` | `POST /api/admin/experiments/:id/participants/release` |
 | `src/api/base44Client.js:6-12` | `createClient({appId, token, functionsVersion, serverUrl: '', appBaseUrl})` | removed; `src/lib/api.ts` replaces it | none |
 | `src/lib/app-params.js:1,19` | `getAccessToken()` from `@base44/sdk` | removed | none |
@@ -2188,7 +2192,7 @@ These break no numbered rule.
 
 ## Open questions
 
-Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Q37-Q39 came up in stage 3 and were settled as proposed at the start of stage 4. Q40-Q41 came up in stage 4. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Q37-Q39 came up in stage 3 and were settled as proposed at the start of stage 4. Q40-Q41 came up in stage 4 and were settled as proposed at the start of stage 5. Q42 came up in stage 5. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2231,8 +2235,9 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q37 | One text for `left_while_waiting` that covers both of rule 9's causes, silence and the session's end? | 9 | Yes |
 | Q38 | A participant who never passes the quiz stays `entering`, and one who passes after the session end is dropped at their first lobby call? | 9, 10; participants.csv `status` | Yes |
 | Q39 | The forget button tells the server nothing, so a forgotten waiting participant stays in the pool until their heartbeat is 30 s old? | 7, 8 | Yes |
-| Q40 | The new participant texts of stage 4: the other player's countdown, the last result's button, the paid interaction, and the refusal texts? | 6, 11, 13 | Open; the code follows the proposal |
-| Q41 | Give Preview deployments their own Neon branch now, as `CLAUDE.md` requires, instead of the hosted database? | none | Open; nothing in the code depends on it |
+| Q40 | The new participant texts of stage 4: the other player's countdown, the last result's button, the paid interaction, and the refusal texts? | 6, 11, 13 | Yes |
+| Q41 | Give Preview deployments their own Neon branch now, as `CLAUDE.md` requires, instead of the hosted database? | none | Yes, before the load test; a dashboard change the researcher makes |
+| Q42 | The exports carry no game column: the experiment's id stands for its one game, as the data dictionary says? | export columns | Proposed: yes |
 
 ### Q1: Initial decision never received
 
@@ -2584,6 +2589,15 @@ Should Preview get its own database now?
 - Proposal: yes, before real participants or the classroom load test (stage 6), whichever comes first: create a Neon branch for Preview (and one for Development), set Preview's `DATABASE_URL` and its own `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, `PARTICIPANT_TOKEN_SECRET` and `CRON_SECRET` in Vercel, and migrate that branch from the pull request's branch when it adds a migration. This is a change in the Vercel and Neon dashboards; nothing in the code changes.
 - If no: keep using the hosted database for previews until production holds real data, and treat everything in it as test data.
 
+### Q42: The game in the exports
+
+Should the files name the game?
+- Today: spec section 13 asks for the game and experiment identifiers in the data. The columns in `CLAUDE.md` carry `experiment_id` and `experiment_title` but no game column, and `game_id` is in "Never exported" (see "## CSV export"), as in the reference.
+- Rule: the export columns in `CLAUDE.md`, which say to keep these names.
+- Why it matters: a researcher who merges files from several experiments needs to know which game each row was played in.
+- Proposal: no new column. An experiment runs exactly one game, the game is approved before the experiment opens, an approved game cannot change, and the game is frozen once a participant has joined (Q6). So `experiment_id` identifies the game. `docs/data-dictionary.md` says so, and the export test checks item 2 of section 13 against `experiment_id`.
+- If no: add `game_id` and `game_title` at the end of each file (after the columns `CLAUDE.md` lists, as Q4 did), and update `CLAUDE.md`, the data dictionary and the tests.
+
 ### Decided without asking
 
 These points were settled without a question. Say so if any should change.
@@ -2617,3 +2631,6 @@ These points were settled without a question. Say so if any should change.
 - Stage 4, play routes: every action names its interaction (`interactionId`), and a click from an earlier interaction gets 409 `ended` (see "gameAction"). A refused click shows the state its reply carries, with no error text. The random source is injected into every handler (`HandlerDeps.rng`), so the state route's sweep, the action's first-mover draw and the payment draw all take it; the routes use `node:crypto`.
 - Stage 4, game screen: the payoff table always shows on the game screen, from the player's point of view with the current pair highlighted (spec section 8); `games.show_table` only adds the table to the instructions page (spec section 3), as the game editor's label for it says. Stage 1's engine had left the table out of the view when `show_table` was off. The waiting screen shows no countdown while the other player's decision has not been shown to them (Q40).
 - Stage 4, the cron: daily at 03:00 UTC.
+- Stage 5, monitor: "live" means entering, waiting or playing with a heartbeat in the last 30 s, rule 8's matching window. The cap's use is the join's own count (Q14), from the same query, which moved from the join handler into `server/participants.ts`. A participant can be released from the status page only while entering with no quiz attempt (Q23); the button asks for confirmation first. Counts come from `GROUP BY` queries, so the page needs no row limit.
+- Stage 5, export: `experiment_title` is the experiment's current title, as is the file name; Q6 freezes the game and the settings after the first join, not the title. Numerics print through `Number`, so `0.40` prints `0.4`, as the reference's `String(n)` did. A file asked for an experiment with no participants holds only its header row. The status page links to the files and the browser downloads them as they stream; there are no timers between the three.
+- Stage 5, dev server: `pnpm dev` pipes response bodies as they come, as Vercel does, so the local exports stream too.

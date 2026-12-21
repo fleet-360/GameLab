@@ -6,7 +6,7 @@ const SOME_ID = '00000000-0000-4000-8000-000000000001';
 
 test('every admin route answers 401 without the session cookie, and with a forged one (rule 15)', async ({ playwright, baseURL }) => {
   const adminRoutes = routes.filter((r) => r.auth === 'admin');
-  expect(adminRoutes.length).toBe(17);
+  expect(adminRoutes.length).toBe(19);
   const anonymous = await apiClient(playwright, baseURL, '203.0.113.10');
   const forged = await playwright.request.newContext({
     baseURL,

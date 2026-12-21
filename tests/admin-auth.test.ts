@@ -132,7 +132,7 @@ describe('every admin route checks the session on the server', () => {
 
   it('covers every admin route but the login', () => {
     expect(adminRoutes.every((route) => route.auth === 'admin')).toBe(true);
-    expect(adminRoutes).toHaveLength(17);
+    expect(adminRoutes).toHaveLength(19);
   });
 
   it.each(adminRoutes.map((route) => [route.method, route.path]))('%s %s answers 401 without a session', async (method, path) => {

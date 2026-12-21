@@ -1,6 +1,6 @@
 // HTTP for the simulation: JSON requests to the simulation server, and the researcher's side
-// (sign-in, the game, experiments, the scheduled sweep).
-import type { Experiment, ExperimentInput, ExperimentMode, Game, GameInput } from '../../src/lib/api-types.js';
+// (sign-in, the game, experiments, the monitor, the CSV exports, the scheduled sweep).
+import type { Experiment, ExperimentInput, ExperimentMode, ExperimentMonitor, Game, GameInput } from '../../src/lib/api-types.js';
 
 export interface Reply<T> {
   /** 0 when no answer arrived. */
@@ -67,6 +67,24 @@ export class Researcher {
 
   async activate(experimentId: string): Promise<void> {
     await this.expect('PATCH', `/experiments/${experimentId}/status`, { status: 'active' }, 200);
+  }
+
+  /** The live monitor, as the status page polls it. */
+  monitor(experimentId: string): Promise<Reply<ExperimentMonitor>> {
+    return this.call<ExperimentMonitor>('GET', `/experiments/${experimentId}/status`);
+  }
+
+  /** One CSV file, decoded from its bytes with the BOM kept (Response.text() would drop it). */
+  async download(experimentId: string, file: string): Promise<{ status: number; text: string }> {
+    try {
+      const response = await fetch(`${this.base}/api/admin/experiments/${experimentId}/export/${file}`, {
+        headers: { cookie: this.cookie },
+      });
+      const bytes = await response.arrayBuffer();
+      return { status: response.status, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
+    } catch {
+      return { status: 0, text: '' };
+    }
   }
 
   /**

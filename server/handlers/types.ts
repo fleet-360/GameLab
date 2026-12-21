@@ -26,10 +26,15 @@ export interface HandlerDeps<N extends EnvName = never> {
 
 export interface HandlerResult {
   readonly status: number;
-  /** Sent as JSON. */
+  /** Sent as JSON, unless `stream` is set. */
   readonly body: unknown;
-  /** Extra headers; a name may repeat (set-cookie). */
+  /** Extra headers; a name may repeat (set-cookie). A stream sets its own content-type here. */
   readonly headers?: ReadonlyArray<readonly [string, string]>;
+  /**
+   * The response body as text chunks, read only as the client takes them (the CSV exports). The
+   * pipeline then keeps the Db open until the stream ends, fails or is cancelled, and ends it there.
+   */
+  readonly stream?: AsyncIterable<string>;
 }
 
 /** One function per route (CLAUDE.md): tests call it directly with a PGlite Db. */

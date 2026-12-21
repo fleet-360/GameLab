@@ -103,3 +103,11 @@
 .game-status-line{margin-top:16px;font-size:11px;color:#8b928a;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .payment-box .payment-source{margin:12px 0 0}
 .lobby-waiting .warning-note{text-align:right}
+/* The live monitor (stage 5) */
+.monitor-windows{padding:10px 18px}.monitor-window{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;padding:7px 0;color:#5d6d64}.monitor-window+.monitor-window{border-top:1px solid #f0f2ec}
+.stat-hint{display:block;font-size:10px;color:#98a19a;margin-top:4px}
+.monitor-reasons{display:flex;flex-wrap:wrap;gap:8px 22px;padding:13px 18px;margin-top:12px;font-size:12px;color:#5d6d64}
+.monitor-table{margin-top:12px}.monitor-empty{padding:18px 22px;font-size:12px;color:#8b9484}.monitor-muted{font-size:11px;color:#98a19a}
+.monitor-player{font-size:11px;color:#5d6d64}.monitor-player b{color:var(--ink);font-weight:600}.monitor-turn{color:#17665a}.monitor-turn b{color:#17665a}
+.btn-small{padding:6px 10px;font-size:11px}
+.export-links{display:flex;gap:10px;flex-wrap:wrap}.export-file{font-size:10px;opacity:.75}

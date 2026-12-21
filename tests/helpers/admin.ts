@@ -49,6 +49,17 @@ export class AdminClient {
     public address = '203.0.113.10',
   ) {}
 
+  /** A GET whose response is not JSON (the CSV exports): the response itself, unread. */
+  download(path: string): Promise<Response> {
+    const headers: Record<string, string> = { 'x-forwarded-for': this.address };
+    if (this.cookies.size > 0) headers.cookie = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+    return handleApiRequest(new Request(`http://localhost${path}`, { method: 'GET', headers }), {
+      group: 'admin',
+      env: this.env,
+      openDb: () => pgliteDb(this.t.pg),
+    });
+  }
+
   async request(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<ApiReply> {
     const init: RequestInit = { method, headers: { 'x-forwarded-for': this.address, ...headers } };
     const all = init.headers as Record<string, string>;

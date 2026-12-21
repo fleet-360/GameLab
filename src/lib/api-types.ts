@@ -268,3 +268,69 @@ export interface SweepReply {
 export interface ReleaseReply {
   released: { identifier: string };
 }
+
+/** A participation window's state at the monitor's serverNow. */
+export type WindowState = 'upcoming' | 'joining' | 'session' | 'ended';
+
+export interface MonitorWindow {
+  window_index: number;
+  /** upcoming before join_opens_at; joining until join_closes_at; session until session_ends_at; then ended. */
+  state: WindowState;
+  join_opens_at: string;
+  join_closes_at: string;
+  session_ends_at: string;
+  participant_count: number;
+}
+
+/** One side of an interaction in progress, with their own number and flag (rule 8). */
+export interface MonitorPlayer {
+  identifier: string;
+  interaction_number: number;
+  is_test: boolean;
+  /** Their last heartbeat in this interaction, or null before their first call. */
+  last_seen_at: string | null;
+}
+
+export interface MonitorInteraction {
+  id: string;
+  mode: ExperimentMode;
+  /** initial: the simultaneous choice; turn: reactive turns. */
+  phase: 'initial' | 'turn';
+  /** The turn holder in the turn phase, else null. */
+  current_turn: 1 | 2 | null;
+  change_count: number;
+  started_at: string;
+  participant1: MonitorPlayer;
+  participant2: MonitorPlayer;
+}
+
+/** A participant who joined and has not passed the comprehension check (Q23, Q38). */
+export interface MonitorEntering {
+  identifier: string;
+  window_index: number;
+  joined_at: string;
+  last_seen_at: string | null;
+  quiz_attempts: number;
+  /** Q23: releasable only without a quiz attempt. */
+  releasable: boolean;
+}
+
+/** GET /api/admin/experiments/:id/status: the live monitor, after the lazy sweep. */
+export interface ExperimentMonitor {
+  serverNow: string;
+  /** The last sweep's claim time, or null if none has run. */
+  swept_at: string | null;
+  participants: Record<ParticipantStatus, number> & { total: number };
+  /** Excluded and dropped participants by reason code. */
+  reasons: Record<ParticipantReason, number>;
+  /** Participants with a heartbeat in the last 30 seconds (rule 8). */
+  live: number;
+  /** Q14: participants counted toward the cap (rule 16) against the experiment's cap. */
+  cap: { used: number; limit: number };
+  interactions: { in_progress: number; completed: number; incomplete: number };
+  /** Interactions in progress, oldest first. */
+  active: MonitorInteraction[];
+  windows: MonitorWindow[];
+  /** Oldest first. */
+  entering: MonitorEntering[];
+}

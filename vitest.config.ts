@@ -1,8 +1,10 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
+    // A whole simulated class over HTTP: pnpm test:postgres runs it (vitest.postgres.config.ts).
+    exclude: [...configDefaults.exclude, 'tests/export-simulation.test.ts'],
     environment: 'node',
     // Each test file starts its own PGlite (Postgres in WebAssembly), which takes a moment.
     testTimeout: 30_000,

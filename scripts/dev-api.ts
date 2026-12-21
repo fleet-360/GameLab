@@ -3,6 +3,9 @@
 // scripts/lib/local-db.ts picks (DATABASE_URL, or else PGlite in .pglite/, migrated at start).
 // Listens on 127.0.0.1 only; Vite proxies /api to it.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { errorForLog } from '../server/errors.js';
 import { handleApiRequest } from '../server/http.js';
 import { loadEnvFile } from './lib/env-file.js';
@@ -35,7 +38,13 @@ async function send(response: Response, res: ServerResponse): Promise<void> {
   });
   const cookies = response.headers.getSetCookie();
   if (cookies.length > 0) res.setHeader('set-cookie', cookies);
-  res.end(Buffer.from(await response.arrayBuffer()));
+  if (!response.body) {
+    res.end();
+    return;
+  }
+  // Streamed as it comes, as on Vercel, so the CSV exports reach the browser page by page. A
+  // failure mid-stream destroys the socket, and a closed tab cancels the stream.
+  await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), res);
 }
 
 /**
@@ -96,8 +105,12 @@ const server = createServer((req, res) => {
       await send(await handleApiRequest(request, { env: process.env, openDb }), res);
     } catch (error) {
       console.error(errorForLog(error));
-      res.statusCode = 500;
-      res.end();
+      if (res.headersSent) {
+        res.destroy();
+      } else {
+        res.statusCode = 500;
+        res.end();
+      }
     }
   })();
 });

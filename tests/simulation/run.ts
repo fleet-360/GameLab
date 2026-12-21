@@ -12,6 +12,7 @@ import type { ExperimentMode, GameInput } from '../../src/lib/api-types.js';
 import { withServer } from '../helpers/db.js';
 import { type Activity, type Behaviour, Bot, DEFAULT_BEHAVIOUR } from './bot.js';
 import { cronSweep, Researcher } from './client.js';
+import { checkExportsDuring, checkResearcherAfter, monitorProblems, type ResearcherChecks } from './exports.js';
 import { checkRun, type RunReport } from './invariants.js';
 import { startSimulationServer } from './server.js';
 
@@ -28,6 +29,8 @@ export interface RunOptions {
 }
 
 export interface RunSummary extends RunReport {
+  /** What the researcher's side checked: CSV files downloaded and monitor calls. */
+  researcher: ResearcherChecks;
   bots: number;
   seed: number;
   mode: ExperimentMode;
@@ -56,7 +59,9 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 function randomGame(random: () => number): GameInput {
   const count1 = 2 + Math.floor(random() * 3);
   const count2 = 2 + Math.floor(random() * 3);
-  const label = (side: number, i: number): string => `פעולה ${side}-${i + 1}`;
+  // Hebrew labels, one formula-like and one with a quote and a comma, for the exports.
+  const label = (side: number, i: number): string =>
+    side === 1 && i === 1 ? '+פעולה 1-2' : side === 2 && i === 1 ? 'פעולה "2-2", ב' : `פעולה ${side}-${i + 1}`;
   const points = (): number => Math.round((random() * 40 - 5) * (random() < 0.3 ? 100 : 1)) / (random() < 0.3 ? 100 : 1);
   const payoffs: GameInput['payoffs'] = [];
   for (let a1 = 0; a1 < count1; a1++) for (let a2 = 0; a2 < count2; a2++) payoffs.push({ a1, a2, p1: points(), p2: points() });
@@ -119,7 +124,7 @@ export async function simulate(options: RunOptions): Promise<RunSummary> {
     const mode: ExperimentMode = random() < 0.6 ? 'reactive' : 'single';
     const now = Date.now();
     const experiment = await researcher.createExperiment({
-      title: `סימולציה ${options.seed}`,
+      title: `סימולציה ${options.seed}: "כיתה", א׳`,
       game_id: gameId,
       learning_interactions: 1 + Math.floor(random() * 3),
       decision_seconds: 5 + Math.floor(random() * 6),
@@ -139,10 +144,16 @@ export async function simulate(options: RunOptions): Promise<RunSummary> {
 
     const correct = game.questions.map((q) => q.correct_index);
     const wrong = correct.map((answer, i) => (i === 0 ? (answer + 1) % (game.questions[0]?.options.length ?? 2) : answer));
+    // Identifiers in Hebrew, formula-like, and with a comma and quotes, for the exports.
+    const identifier = (i: number): string =>
+      [`bot-${options.seed}-${i}`, `משתתף-${options.seed}-${i}`, `-${options.seed}-${i}`, `x,"${options.seed}-${i}"`, `@${options.seed}-${i}`][i % 5] ?? '';
     const bots = Array.from(
       { length: options.bots },
-      (_, i) => new Bot(server.url, experiment.id, `bot-${options.seed}-${i}`, { correct, wrong }, behaviour, seeded(options.seed * 1000 + i + 1)),
+      (_, i) => new Bot(server.url, experiment.id, identifier(i), { correct, wrong }, behaviour, seeded(options.seed * 1000 + i + 1)),
     );
+    const context = { experimentId: experiment.id, experimentTitle: experiment.title, conversion: experiment.conversion };
+    const researcherProblems: string[] = [];
+    const checks: ResearcherChecks = { downloads: 0, monitors: 0, spec13: [] };
     // The class joins over a few seconds.
     const runs = bots.map(async (bot) => {
       await sleep(random() * 4000);
@@ -151,8 +162,17 @@ export async function simulate(options: RunOptions): Promise<RunSummary> {
 
     // Until nobody is left who could still be matched: no bot is entering, playing or away for a
     // while, and at most one waits in the lobby.
-    while (Date.now() < deadline) {
+    // Meanwhile the researcher watches the status page (every 5 s) and downloads the files a few times.
+    for (let tick = 1; Date.now() < deadline; tick++) {
       await sleep(1000);
+      if (tick % 5 === 0) {
+        researcherProblems.push(...monitorProblems(await researcher.monitor(experiment.id)));
+        checks.monitors += 1;
+      }
+      if (tick === 12 || tick === 40 || tick === 90) {
+        await checkExportsDuring(researcher, context, researcherProblems);
+        checks.downloads += 3;
+      }
       const active = bots.filter((bot) => ACTIVE.has(bot.activity)).length;
       const waiting = bots.filter((bot) => bot.activity === 'lobby').length;
       if (active === 0 && waiting <= 1) break;
@@ -178,9 +198,13 @@ export async function simulate(options: RunOptions): Promise<RunSummary> {
     await Promise.all(runs);
 
     const report = await checkRun(pool, experiment.id, bots);
-    report.problems.push(...extra, ...server.failures.map((failure) => `server error: ${failure}`));
+    checks.spec13 = await checkResearcherAfter(researcher, pool, context, researcherProblems);
+    checks.downloads += 3;
+    checks.monitors += 1;
+    report.problems.push(...extra, ...researcherProblems, ...server.failures.map((failure) => `server error: ${failure}`));
     summary = {
       ...report,
+      researcher: checks,
       bots: options.bots,
       seed: options.seed,
       mode,
