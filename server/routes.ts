@@ -4,10 +4,30 @@
  * (scripts/dev-api.ts) serves all of them. The full route table planned for stages 2 to 5 is in
  * docs/port-map.md, "Route table".
  */
+import { ADMIN_ENV, type AdminSession } from './auth.js';
 import type { Db } from './db/index.js';
 import type { EnvName } from './env.js';
+import { adminLogin, adminLogout, adminSession } from './handlers/admin-auth.js';
+import {
+  createExperiment,
+  getExperiment,
+  listExperiments,
+  setExperimentStatus,
+  updateExperiment,
+} from './handlers/admin-experiments.js';
+import {
+  approveGame,
+  createGame,
+  deleteGame,
+  duplicateGame,
+  getGame,
+  listGames,
+  returnGame,
+  submitGame,
+  updateGame,
+} from './handlers/admin-games.js';
 import { health } from './handlers/health.js';
-import type { Handler, HandlerResult, RequestInput } from './handlers/types.js';
+import type { AdminHandler, Handler, HandlerResult, RequestInput } from './handlers/types.js';
 
 export const ROUTE_GROUPS = ['health', 'sweep', 'admin', 'participant'] as const;
 export type RouteGroup = (typeof ROUTE_GROUPS)[number];
@@ -22,8 +42,18 @@ export interface Route {
   readonly group: RouteGroup;
   /** Variables checked before the handler runs (they fail closed). */
   readonly env: readonly EnvName[];
+  /**
+   * admin: the pipeline checks the session cookie and its row after the variables and before the
+   * body, and answers 401 without a valid session (rule 15).
+   */
+  readonly auth: 'none' | 'admin';
   readonly segments: readonly string[];
-  readonly run: (input: RequestInput, db: Db, env: Readonly<Record<string, string>>) => Promise<HandlerResult>;
+  readonly run: (
+    input: RequestInput,
+    db: Db,
+    env: Readonly<Record<string, string>>,
+    session: AdminSession | null,
+  ) => Promise<HandlerResult>;
 }
 
 /** Splits a path into decoded segments; null if it is not a clean absolute path. */
@@ -39,6 +69,13 @@ function splitPath(pathname: string): string[] | null {
   }
 }
 
+function place(method: HttpMethod, path: string): { group: RouteGroup; segments: string[] } {
+  const segments = splitPath(path);
+  const group = ROUTE_GROUPS.find((name) => segments?.[0] === 'api' && segments[1] === name);
+  if (!segments || !group) throw new Error(`Route ${method} ${path} must start with /api/<group>/.`);
+  return { group, segments };
+}
+
 /** Defines a route. Its group is the path's second segment: /api/<group>/... */
 export function route<const N extends EnvName = never>(
   method: HttpMethod,
@@ -46,20 +83,52 @@ export function route<const N extends EnvName = never>(
   env: readonly N[],
   handler: Handler<N>,
 ): Route {
-  const segments = splitPath(path);
-  const group = ROUTE_GROUPS.find((name) => segments?.[0] === 'api' && segments[1] === name);
-  if (!segments || !group) throw new Error(`Route ${method} ${path} must start with /api/<group>/.`);
   return {
     method,
     path,
-    group,
+    ...place(method, path),
     env,
-    segments,
+    auth: 'none',
     run: (input, db, values) => handler(input, { db, env: values }),
   };
 }
 
-export const routes: readonly Route[] = [route('GET', '/api/health', [], health)];
+/** Defines an admin route: it needs ADMIN_PASSWORD and ADMIN_SESSION_SECRET, and a valid session. */
+export function adminRoute(method: HttpMethod, path: string, handler: AdminHandler): Route {
+  return {
+    method,
+    path,
+    ...place(method, path),
+    env: ADMIN_ENV,
+    auth: 'admin',
+    run: (input, db, values, session) => {
+      if (!session) throw new Error(`${method} ${path} ran without an admin session`);
+      return handler(input, { db, env: values, session });
+    },
+  };
+}
+
+export const routes: readonly Route[] = [
+  route('GET', '/api/health', [], health),
+  // Admin area (stage 2). Only the login runs without a session.
+  route('POST', '/api/admin/login', ADMIN_ENV, adminLogin),
+  adminRoute('POST', '/api/admin/logout', adminLogout),
+  adminRoute('GET', '/api/admin/session', adminSession),
+  adminRoute('GET', '/api/admin/games', listGames),
+  adminRoute('POST', '/api/admin/games', createGame),
+  adminRoute('GET', '/api/admin/games/:id', getGame),
+  adminRoute('PUT', '/api/admin/games/:id', updateGame),
+  adminRoute('DELETE', '/api/admin/games/:id', deleteGame),
+  adminRoute('POST', '/api/admin/games/:id/submit', submitGame),
+  adminRoute('POST', '/api/admin/games/:id/approve', approveGame),
+  adminRoute('POST', '/api/admin/games/:id/return', returnGame),
+  adminRoute('POST', '/api/admin/games/:id/duplicate', duplicateGame),
+  adminRoute('GET', '/api/admin/experiments', listExperiments),
+  adminRoute('POST', '/api/admin/experiments', createExperiment),
+  adminRoute('GET', '/api/admin/experiments/:id', getExperiment),
+  adminRoute('PUT', '/api/admin/experiments/:id', updateExperiment),
+  adminRoute('PATCH', '/api/admin/experiments/:id/status', setExperimentStatus),
+];
 
 export type RouteMatch =
   | { readonly kind: 'found'; readonly route: Route; readonly params: Record<string, string> }

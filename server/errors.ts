@@ -10,6 +10,17 @@ export const ERROR_TEXT = {
   internal: 'אירעה שגיאה בשרת. נסו שוב בעוד רגע.',
   misconfigured: 'השרת אינו מוגדר כראוי. פנו לצוות הניסוי.',
   db_unavailable: 'מסד הנתונים אינו זמין כרגע. נסו שוב בעוד רגע.',
+  // Admin area (stage 2).
+  unauthorized: 'נדרשת כניסת מנהל. היכנסו שוב.',
+  wrong_password: 'סיסמה שגויה',
+  too_many_logins: 'יותר מדי ניסיונות כניסה שגויים. נסו שוב בעוד כמה דקות.',
+  invalid_input: 'יש לתקן את השדות המסומנים.',
+  game_not_found: 'המשחק לא נמצא.',
+  experiment_not_found: 'הניסוי לא נמצא.',
+  game_read_only: 'המשחק אושר ולכן אינו ניתן לשינוי. שכפלו אותו כדי לערוך עותק.',
+  game_wrong_status: 'לא ניתן לבצע את הפעולה במצב הנוכחי של המשחק.',
+  experiment_frozen: 'משתתפים כבר הצטרפו לניסוי, ולכן אי אפשר לשנות את המשחק, מצב ההפעלה, זמן ההחלטה, מספר אינטראקציות הלמידה ויחס ההמרה.',
+  window_in_use: 'משתתפים כבר הצטרפו לחלון הזה, ולכן אי אפשר להסיר אותו.',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_TEXT;
