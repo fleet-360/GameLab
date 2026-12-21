@@ -223,8 +223,9 @@ describe('the engine on the schema', () => {
     unseen.poll(1, 0);
     unseen.poll(2, 0);
     unseen.poll(1, sec(30));
-    unseen.clock(sec(106)); // role 1's second chance, never shown, ran out at 105 s: after ended_at (40 s)
+    unseen.clock(sec(106)); // role 1's second chance, never shown: silent from 70 s, after ended_at (40 s)
     expect(unseen.types.slice(1)).toEqual(['disconnect', 'timeout_second_chance', 'disconnect']);
+    expect(unseen.events.at(-1)).toMatchObject({ occurred_at: new Date(unseen.initial.started_at.getTime() + sec(70)), metadata: { reason: 'no_heartbeat' } });
     await roundTrip(unseen);
   });
 

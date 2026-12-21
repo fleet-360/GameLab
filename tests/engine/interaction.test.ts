@@ -2,6 +2,7 @@
 // deadlines and their boundary, both timeout chances, dropouts in every phase, and the end.
 import { describe, expect, it } from 'vitest';
 import { ACTION_ERROR_STATUS, nextLimit, reduce } from '../../src/engine/index.js';
+import { otherRole } from '../../src/engine/state.js';
 import { ASYMMETRIC, at, IDS, noRandom, sec, values } from '../helpers/engine.js';
 import { Play, reveal } from '../helpers/play.js';
 
@@ -382,18 +383,87 @@ describe('a decision never received (Q1)', () => {
   });
 });
 
-describe('a player who goes silent during the initial choice (Q2, Q12)', () => {
-  it('with 30 s to decide: the deadline comes first, a second chance they never see, then turn_not_seen 45 s later', () => {
-    const play = new Play({ decisionSeconds: 30 });
-    play.poll(1, 0); // then silent
+/** Rows of the Q27 table: both see the initial decision at 0 s, one chooses at 1 s, the other's last call is at `last` s. */
+const LEAVERS = [
+  { decision: 10, last: 0, end: 40 },
+  { decision: 20, last: 0, end: 40 },
+  { decision: 30, last: 0, end: 40 },
+  { decision: 39, last: 0, end: 40 },
+  { decision: 40, last: 0, end: 40 },
+  { decision: 60, last: 0, end: 40 },
+  { decision: 60, last: 30, end: 70 },
+  { decision: 120, last: 30, end: 70 },
+];
+
+describe.each([1, 2] as const)('a player who leaves during the initial choice, as role %i (Q27)', (leaver) => {
+  function run(decision: number, last: number, ms: number): Play {
+    const play = new Play({ decisionSeconds: decision });
+    play.poll(1, 0);
     play.poll(2, 0);
-    play.choose(2, 0, sec(3));
-    play.clock(sec(75));
-    expect(typesAfterStart(play)).toEqual(['initial_choice', 'timeout_second_chance']);
+    play.choose(otherRole(leaver), 0, sec(1));
+    if (last > 0) play.poll(leaver, sec(last));
+    play.clock(ms);
+    return play;
+  }
+
+  it.each(LEAVERS)('with $decision s to decide and the last call at $last s, the partner is released at $end s', ({ decision, last, end }) => {
+    expect(run(decision, last, sec(end)).state.status).toBe('in_progress');
+    // A missed first deadline still opens a second chance, but the 40 s silence limit keeps counting.
+    const types = decision < end ? ['initial_choice', 'timeout_second_chance', 'disconnect'] : ['initial_choice', 'disconnect'];
+    for (const ms of [sec(end) + 1, sec(1000)]) {
+      const play = run(decision, last, ms);
+      expect(typesAfterStart(play)).toEqual(types);
+      expect(play.events.at(-1)).toMatchObject({
+        event_type: 'disconnect',
+        participant_id: IDS[`p${leaver}`],
+        occurred_at: at(sec(end)),
+        recorded_at: at(ms),
+        metadata: { phase: 'initial', reason: 'no_heartbeat' },
+      });
+      expect(play.state).toMatchObject({ status: 'incomplete', phase: 'cancelled', end_reason: 'no_heartbeat', ended_at: at(sec(end)) });
+      expect(play.outcomes?.[leaver]).toEqual({ kind: 'dropped', reason: 'no_heartbeat' });
+      expect(play.outcomes?.[otherRole(leaver)]).toEqual({ kind: 'returned' });
+    }
+  });
+
+  it.each([10, 30, 60, 120])('a player who keeps polling with %i s to decide still gets the second chance, with a fresh deadline', (decision) => {
+    const play = new Play({ decisionSeconds: decision });
+    play.poll(1, 0);
+    play.poll(2, 0);
+    play.choose(otherRole(leaver), 0, sec(1));
+    for (let t = sec(10); t <= sec(decision + 10); t += sec(10)) play.poll(leaver, t);
+    // The deadline passed at `decision` s; the poll 10 s later showed the second chance.
+    expect(play.state).toMatchObject({
+      status: 'in_progress',
+      [`p${leaver}_initial_chance`]: 2,
+      [`p${leaver}_opened_at`]: at(sec(decision)),
+      [`p${leaver}_seen_at`]: at(sec(decision + 10)),
+      [`p${leaver}_deadline`]: at(sec(2 * decision + 10)),
+    });
+    for (let t = sec(decision + 20); t <= sec(2 * decision); t += sec(10)) play.poll(leaver, t);
+    expect(play.choose(leaver, 1, sec(2 * decision + 10), values(0.1)).error).toBeNull(); // exactly at the new deadline
+    expect(typesAfterStart(play)).toEqual(['initial_choice', 'timeout_second_chance', 'initial_choice', 'phase']);
+  });
+});
+
+describe('a player who goes silent during the initial choice (Q2, Q12)', () => {
+  it('a call without a seen stamp 5 s after a missed deadline: both limits of the unseen second chance fall together, and the silence limit applies first', () => {
+    const play = new Play({ decisionSeconds: 30 });
+    play.poll(1, 0);
+    play.poll(2, 0);
+    play.choose(2, 0, sec(1));
+    play.apply({ type: 'heartbeat', role: 1 }, sec(35)); // applies the deadline at 30 s; nothing shows the second chance
+    expect(nextLimit(play.state)).toEqual({ role: 1, kind: 'silent', at: at(sec(75)).getTime() });
     play.clock(sec(75) + 1);
-    expect(typesAfterStart(play)).toEqual(['initial_choice', 'timeout_second_chance', 'disconnect']);
-    expect(play.events.at(-1)).toMatchObject({ participant_id: IDS.p1, occurred_at: at(sec(75)), metadata: { reason: 'turn_not_seen' } });
-    expect(play.outcomes).toEqual({ 1: { kind: 'dropped', reason: 'turn_not_seen' }, 2: { kind: 'returned' } });
+    expect(play.events.at(-1)).toMatchObject({ participant_id: IDS.p1, occurred_at: at(sec(75)), metadata: { reason: 'no_heartbeat' } });
+    expect(play.state).toMatchObject({ end_reason: 'no_heartbeat', ended_at: at(sec(75)) });
+  });
+
+  it('a second chance never shown to a player who has no heartbeat counts the silence from the first seen stamp', () => {
+    const play = new Play({ decisionSeconds: 30 });
+    play.apply({ type: 'seen', role: 1 }, sec(2)); // no heartbeat: only possible through the reducer itself
+    play.clock(sec(32) + 1); // the deadline opens the second chance
+    expect(nextLimit(play.state)).toEqual({ role: 1, kind: 'silent', at: at(sec(42)).getTime() });
   });
 
   it('with 60 s to decide: dropped as no_heartbeat 40 s after the last call, before the deadline', () => {
@@ -505,45 +575,61 @@ describe('both players silent (Q20)', () => {
     expect(play.state).toMatchObject({ p1_initial_chance: 1, p1_opened_at: null, end_reason: 'no_heartbeat' });
   });
 
-  it('the second chance a passed first deadline would have opened is never shown: 45 s on, that player is dropped too (Q12, Q27)', () => {
+  it('the second chance a passed first deadline would have opened is never shown: once 40 s pass after their last call, that player is dropped too (Q27)', () => {
     const run = (ms: number): Play => {
       const play = new Play({ decisionSeconds: 60 });
       play.poll(1, 0);
       play.poll(2, 0); // role 2 goes silent: 40 s
-      play.poll(1, sec(30)); // role 1's deadline 60 s; the second chance it opens, never shown, ends at 105 s
+      play.poll(1, sec(30)); // role 1's last call: deadline 60 s, then a second chance nobody shows; silent from 70 s
       play.clock(ms);
       return play;
     };
-    expect(run(sec(105)).outcomes).toEqual({ 1: { kind: 'returned' }, 2: { kind: 'dropped', reason: 'no_heartbeat' } });
-    const late = run(sec(105) + 1);
+    expect(run(sec(70)).outcomes).toEqual({ 1: { kind: 'returned' }, 2: { kind: 'dropped', reason: 'no_heartbeat' } });
+    const late = run(sec(70) + 1);
     expect(late.after(1).map((e) => [e.event_type, e.participant_id, e.occurred_at, e.metadata.reason])).toEqual([
       ['disconnect', IDS.p2, at(sec(40)), 'no_heartbeat'],
       ['timeout_second_chance', IDS.p1, at(sec(60)), undefined],
-      ['disconnect', IDS.p1, at(sec(105)), 'turn_not_seen'],
+      ['disconnect', IDS.p1, at(sec(70)), 'no_heartbeat'],
     ]);
-    expect(late.after(1).at(-1)?.metadata).toEqual({ phase: 'initial', reason: 'turn_not_seen' });
-    expect(late.outcomes).toEqual({ 1: { kind: 'dropped', reason: 'turn_not_seen' }, 2: { kind: 'dropped', reason: 'no_heartbeat' } });
+    expect(late.after(1).at(-1)?.metadata).toEqual({ phase: 'initial', reason: 'no_heartbeat' });
+    expect(late.outcomes).toEqual({ 1: { kind: 'dropped', reason: 'no_heartbeat' }, 2: { kind: 'dropped', reason: 'no_heartbeat' } });
     expect(late.state).toMatchObject({ ended_at: at(sec(40)), end_reason: 'no_heartbeat', p1_initial_chance: 1 });
   });
 
-  it('the same after an exclusion: the other player\'s unseen second chance runs out 45 s after their first deadline', () => {
+  it('the same after an exclusion: the other player\'s unseen second chance ends 40 s after their last call', () => {
     const run = (ms: number): Play => {
       const play = new Play({ decisionSeconds: 5 });
       play.poll(1, 0);
       play.poll(1, sec(5) + 100); // role 1's second chance: deadline 10.1 s, missed
-      play.poll(2, sec(6)); // role 2's first deadline 11 s, then silent
+      play.poll(2, sec(6)); // role 2's first deadline 11 s; their last call: silent from 46 s
       play.clock(ms);
       return play;
     };
-    expect(run(sec(56)).outcomes).toEqual({ 1: { kind: 'excluded', reason: 'missed_both_chances' }, 2: { kind: 'returned' } });
+    expect(run(sec(46)).outcomes).toEqual({ 1: { kind: 'excluded', reason: 'missed_both_chances' }, 2: { kind: 'returned' } });
     const late = run(sec(100));
     expect(late.after(2).map((e) => [e.event_type, e.participant_id, e.occurred_at])).toEqual([
       ['timeout_excluded', IDS.p1, at(sec(10) + 100)],
       ['timeout_second_chance', IDS.p2, at(sec(11))],
-      ['disconnect', IDS.p2, at(sec(56))],
+      ['disconnect', IDS.p2, at(sec(46))],
     ]);
-    expect(late.outcomes).toEqual({ 1: { kind: 'excluded', reason: 'missed_both_chances' }, 2: { kind: 'dropped', reason: 'turn_not_seen' } });
+    expect(late.outcomes).toEqual({ 1: { kind: 'excluded', reason: 'missed_both_chances' }, 2: { kind: 'dropped', reason: 'no_heartbeat' } });
     expect(late.state).toMatchObject({ ended_at: at(sec(10) + 100), end_reason: 'missed_both_chances' });
+  });
+
+  it('after an ending, a call without a seen stamp after the first deadline still counts: the unseen limit can come first (Q27)', () => {
+    // Role 2 goes silent at 0 s; role 1's call at 40 s carries no seen stamp, so their second
+    // chance (from 30 s) is never shown: unseen at 75 s, silent at 80 s.
+    const play = new Play({ decisionSeconds: 30 });
+    play.poll(1, 0);
+    play.poll(2, 0);
+    play.choose(2, 0, sec(1));
+    play.poll(2, sec(20));
+    play.apply({ type: 'heartbeat', role: 1 }, sec(25));
+    play.clock(sec(200));
+    expect(play.after(2).map((e) => [e.event_type, e.participant_id, e.occurred_at, e.metadata.reason])).toEqual([
+      ['timeout_second_chance', IDS.p1, at(sec(30)), undefined],
+      ['disconnect', IDS.p1, at(sec(65)), 'no_heartbeat'],
+    ]);
   });
 
   it('a second deadline that passed after the dropout excludes that player', () => {
