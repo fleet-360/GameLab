@@ -9,12 +9,12 @@ import PayoffTable from '@/components/lab/PayoffTable';
 import SafeInstructions from '@/components/lab/SafeInstructions';
 import ParticipantLobby from '@/components/lab/ParticipantLobby';
 
-// Texts by reason code (docs/port-map.md, "JoinExperiment reason texts").
+// Texts by reason code (docs/port-map.md, "JoinExperiment reason texts"); left_while_waiting follows Q37's proposal.
 const REASON_TEXT = {
   quiz_failed: 'לא עברתם את בדיקת ההבנה בשני הניסיונות',
   no_heartbeat: 'החיבור שלכם לא היה פעיל כשהגיע תורכם להחליט',
   turn_not_seen: 'ההחלטה לא נפתחה אצלכם בזמן',
-  left_while_waiting: 'לא הייתם מחוברים בזמן שהמתנתם לשידוך',
+  left_while_waiting: 'ההמתנה לשידוך הסתיימה: לא הייתם מחוברים כמה דקות, או שזמן המפגש הסתיים.',
   missed_both_chances: 'לא נענו ההחלטות בזמן הנדרש',
 };
 const FALLBACK_REASON = 'לא ניתן להמשיך בניסוי.';
