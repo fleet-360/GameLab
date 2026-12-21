@@ -1,126 +1,277 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Loader2, Lock, ArrowLeft, CheckCircle2, AlertTriangle, CalendarClock, Hammer } from 'lucide-react';
-import { api } from '@/lib/api';
+import { Loader2, Lock, ArrowLeft, CheckCircle2, AlertTriangle, CalendarClock, Users, Gamepad2, RefreshCw } from 'lucide-react';
+import { api, NOT_BUILT_YET } from '@/lib/api';
 import { formatJerusalem } from '@/lib/jerusalem-time';
+import { participantKey, tokenStore, uiStore } from '@/lib/participant-storage';
+import { stripDirectionMarks } from '@/engine';
 import PayoffTable from '@/components/lab/PayoffTable';
 import SafeInstructions from '@/components/lab/SafeInstructions';
 import ParticipantLobby from '@/components/lab/ParticipantLobby';
-import ParticipantGame from '@/components/lab/ParticipantGame';
+
+// Texts by reason code (docs/port-map.md, "JoinExperiment reason texts").
+const REASON_TEXT = {
+  quiz_failed: 'לא עברתם את בדיקת ההבנה בשני הניסיונות',
+  no_heartbeat: 'החיבור שלכם לא היה פעיל כשהגיע תורכם להחליט',
+  turn_not_seen: 'ההחלטה לא נפתחה אצלכם בזמן',
+  left_while_waiting: 'לא הייתם מחוברים בזמן שהמתנתם לשידוך',
+  missed_both_chances: 'לא נענו ההחלטות בזמן הנדרש',
+};
+const FALLBACK_REASON = 'לא ניתן להמשיך בניסוי.';
+const QUIZ_RETRY_TEXT = 'לפחות תשובה אחת אינה נכונה. קראו שוב את ההוראות ונסו פעם נוספת.'; // Q18
+const FULL_TEXT = 'הניסוי מלא כרגע, נסו שוב בעוד כמה דקות'; // rule 16
+
+// The join page's state, from the server (Q15, Q33): which screen it shows before anyone joins.
+const PUBLIC_PHASE = { open: 'form', full: 'full', upcoming: 'upcoming', over: 'over', closed: 'closed' };
+// Outside a window and when full, the page checks again every 5 seconds.
+const PUBLIC_RECHECK_MS = 5000;
+// The instructions and quiz screens call the session every minute: a heartbeat (Q14).
+const SESSION_HEARTBEAT_MS = 60000;
+
+const money = n => new Intl.NumberFormat('he-IL', { style: 'currency', currency: 'ILS', maximumFractionDigits: 2 }).format(Number(n) || 0);
+
 export default function JoinExperiment() {
   const { experimentId } = useParams();
   const slot = new URLSearchParams(window.location.search).get('slot') || '';
-  const storageKey = 'lab_participant_' + experimentId + (slot ? '_' + slot : '');
+  const key = participantKey(experimentId, slot);
   const [phase, setPhase] = useState('loading');
-  const [participant, setParticipant] = useState(null);
-  const [experiment, setExperiment] = useState(null);
-  const [game, setGame] = useState(null);
-  const [error, setError] = useState('');
-  const [excludedReason, setExcludedReason] = useState('');
+  const [publicInfo, setPublicInfo] = useState(null);
+  const [session, setSession] = useState(null);
+  const [token, setToken] = useState(null);
+  const [resumed, setResumed] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [quizAnswers, setQuizAnswers] = useState({});
-  const [quizAttempt, setQuizAttempt] = useState(1);
-  const [matchData, setMatchData] = useState(null);
-  const [resultData, setResultData] = useState(null);
-  const [payment, setPayment] = useState(null);
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [unavailable, setUnavailable] = useState('');
+  const [restarts, setRestarts] = useState(0);
+  const busyRef = useRef(false);
 
+  /** Shows the screen for the participant's status; entering resumes its own step (instructions or quiz). */
+  const applySession = useCallback((next) => {
+    setSession(next);
+    if (next.status === 'entering') {
+      const ui = uiStore.read(key);
+      setQuizAnswers(ui.answers);
+      setPhase(ui.step);
+      return;
+    }
+    uiStore.clear(key);
+    if (next.status === 'waiting') setPhase('lobby');
+    else if (next.status === 'playing') setPhase('game');
+    else {
+      // done, excluded or dropped. Q7: once a final screen is shown, only this tab keeps the token.
+      tokenStore.finish(key);
+      setPhase(next.status === 'done' ? 'done' : 'excluded');
+    }
+  }, [key]);
+
+  const showPublic = useCallback(async () => {
+    try {
+      const info = await api.participant.getExperiment(experimentId);
+      setPublicInfo(info);
+      setPhase(PUBLIC_PHASE[info.joinState] ?? 'closed');
+    } catch (e) {
+      if (e?.status === 404) setPhase('not_found');
+      else { setError(e?.message || ''); setPhase('error'); }
+    }
+  }, [experimentId]);
+
+  /** Forgets the stored participant on this browser and starts again from the join page. */
+  const startOver = useCallback((message = '') => {
+    tokenStore.forget(key);
+    uiStore.clear(key);
+    // In the same update as the session: no step that needs a session renders without one.
+    setPhase('loading');
+    setToken(null); setSession(null); setResumed(false); setIdentifier(''); setQuizAnswers({});
+    setError(message);
+    setRestarts(n => n + 1);
+  }, [key]);
+
+  // On load: a stored participant resumes before the window checks (docs/port-map.md); a token the
+  // server refuses is forgotten.
   useEffect(() => {
-    if (!experimentId) return;
+    if (!experimentId) return undefined;
+    let cancelled = false;
     (async () => {
-      try {
-        // The server returns the join screen's data and only the caller's own record (stage 3).
-        const storedId = sessionStorage.getItem(storageKey);
-        const data = await api.participant.publicExperiment(experimentId, storedId || null);
-        if (!data?.experiment) { setPhase('not_found'); return; }
-        const exp = data.experiment;
-        setExperiment(exp); setGame(data.game);
-        const p = data.participant;
-        if (p && p.experiment_id === experimentId) {
-          setParticipant(p);
-          if (p.status === 'done') { setPayment({ interactionId: p.payment_interaction_id, amount: p.payment_amount }); setPhase('done'); return; }
-          if (p.status === 'excluded' || p.status === 'dropped') {
-            setExcludedReason(p.reason || p.excluded_reason || '');
-            setPhase('excluded');
-            return;
-          }
-          if (p.quiz_passed) { setPhase('lobby'); return; }
-          if (p.quiz_attempts > 0) { setQuizAttempt(2); setPhase('instructions'); return; }
-          setPhase('instructions'); return;
+      setPhase('loading');
+      const stored = tokenStore.read(key);
+      if (stored) {
+        try {
+          const resumedSession = await api.participant.session(stored);
+          if (cancelled) return;
+          setToken(stored);
+          setResumed(true);
+          applySession(resumedSession);
+          return;
+        } catch (e) {
+          if (cancelled) return;
+          if (e?.status !== 401) { setError(e?.message || ''); setPhase('error'); return; }
+          tokenStore.forget(key);
+          uiStore.clear(key);
         }
-        if (exp.status === 'closed') { setPhase('closed'); return; }
-        const now = new Date();
-        const winIdx = exp.windows.findIndex(w => now >= new Date(w.join_opens_at) && now <= new Date(w.join_closes_at));
-        if (winIdx < 0) { setPhase('outside_window'); return; }
-        setPhase('entering');
-      } catch (e) {
-        if (e?.code === 'not_built_yet') { setUnavailable(e.message); setPhase('unavailable'); return; }
-        setPhase('not_found');
       }
+      if (!cancelled) await showPublic();
     })();
-  }, [experimentId, storageKey]);
+    return () => { cancelled = true; };
+  }, [experimentId, key, restarts, applySession, showPublic]);
+
+  // Outside a window and while full: check again, one request at a time.
+  useEffect(() => {
+    if (phase !== 'upcoming' && phase !== 'full') return undefined;
+    let stopped = false;
+    let timer = null;
+    const check = async () => {
+      try {
+        const info = await api.participant.getExperiment(experimentId);
+        if (stopped) return;
+        setPublicInfo(info);
+        const next = PUBLIC_PHASE[info.joinState] ?? 'closed';
+        if (next !== phase) { setError(''); setPhase(next); return; }
+      } catch { /* the next check tries again */ }
+      if (!stopped) timer = setTimeout(check, PUBLIC_RECHECK_MS);
+    };
+    timer = setTimeout(check, PUBLIC_RECHECK_MS);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [phase, experimentId]);
+
+  // The instructions and quiz screens: a session call every minute keeps the participant counted (Q14).
+  useEffect(() => {
+    if (!token || (phase !== 'instructions' && phase !== 'quiz')) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const next = await api.participant.session(token);
+        if (next.status === 'entering') setSession(next);
+        else applySession(next);
+      } catch (e) {
+        if (e?.status === 401) startOver(e.message);
+      }
+    }, SESSION_HEARTBEAT_MS);
+    return () => clearInterval(timer);
+  }, [phase, token, applySession, startOver]);
+
+  const goToStep = (step) => {
+    uiStore.write(key, { step, answers: quizAnswers });
+    setError('');
+    setPhase(step);
+  };
+
+  const chooseAnswer = (question, option) => {
+    const answers = { ...quizAnswers, [question]: option };
+    setQuizAnswers(answers);
+    uiStore.write(key, { step: 'quiz', answers });
+  };
+
+  const resync = async () => {
+    try { applySession(await api.participant.session(token)); }
+    catch (e) { if (e?.status === 401) startOver(e.message); else setError(e?.message || ''); }
+  };
 
   const handleJoin = async () => {
-    setBusy(true); setError('');
+    // Phones and copied Hebrew text add direction marks without showing them: they go before sending.
+    const cleaned = stripDirectionMarks(identifier).trim();
+    if (busyRef.current || !cleaned) return;
+    busyRef.current = true; setBusy(true); setError('');
     try {
-      const data = await api.participant.join({ experiment_id: experimentId, identifier });
-      if (data.status === 'outside_window') { setPhase('outside_window'); return; }
-      setParticipant(data.participant); setExperiment(data.experiment); setGame(data.game);
-      sessionStorage.setItem(storageKey, data.participant.id);
-      setPhase('instructions');
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+      const reply = await api.participant.join(experimentId, cleaned);
+      tokenStore.save(key, reply.token);
+      uiStore.clear(key);
+      setToken(reply.token);
+      setResumed(false);
+      applySession(reply.session);
+    } catch (e) {
+      if (e?.code === 'full') setPhase('full');
+      else if (e?.code === 'outside_window' || e?.code === 'experiment_closed') await showPublic();
+      else if (e?.status === 404) setPhase('not_found');
+      else setError(e?.message || '');
+    } finally {
+      busyRef.current = false; setBusy(false);
+    }
   };
 
   const handleQuiz = async () => {
-    setBusy(true); setError('');
-    const answers = game.questions.map((_, i) => quizAnswers[i]);
+    const answers = session.game.questions.map((_, i) => quizAnswers[i]);
+    if (busyRef.current || answers.some(a => a === undefined)) return;
+    busyRef.current = true; setBusy(true); setError('');
     try {
-      const data = await api.participant.submitQuiz({ participant_id: participant.id, answers });
-      if (data.passed) { setPhase('lobby'); }
-      else if (data.excluded) { setExcludedReason('לא עברתם את בדיקת ההבנה בשני הניסיונות'); setPhase('excluded'); }
-      else { setQuizAttempt(2); setPhase('instructions'); setQuizAnswers({}); }
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+      const reply = await api.participant.submitQuiz(token, answers);
+      // A first failure goes back to the instructions (Q18), with no answers kept.
+      uiStore.write(key, { step: 'instructions', answers: {} });
+      applySession(reply.session);
+    } catch (e) {
+      if (e?.status === 401) startOver(e.message);
+      else if (e?.code === 'quiz_closed') await resync();
+      else setError(e?.message || '');
+    } finally {
+      busyRef.current = false; setBusy(false);
+    }
   };
 
-  const handleMatched = msg => { setMatchData(msg); setPhase('game'); };
-  const handleCompleted = msg => { setResultData(msg); setPhase('result'); };
-  const onCancelled = () => setPhase('lobby');
-  const onDone = msg => { if (msg.excluded) { setExcludedReason(msg.reason || ''); setPhase('excluded'); return; } setPayment(msg.payment); setPhase('done'); };
-  const backToLobby = () => setPhase('lobby');
+  const onLobbyChange = (progress) => applySession({ ...session, ...progress });
 
-  const money = n => new Intl.NumberFormat('he-IL', { style: 'currency', currency: 'ILS', maximumFractionDigits: 2 }).format(n || 0);
+  const experiment = session?.experiment ?? publicInfo?.experiment;
+  const header = experiment && <div className="participant-header"><h1>{experiment.title}</h1><p>{experiment.gameTitle}</p></div>;
+  const final = phase === 'done' || phase === 'excluded';
+  // Q7: a resumed session shows whose it is, with a button that forgets it; final screens show the button too.
+  const resumeBar = session && (resumed || final) && <div className="participant-resume" data-testid="resume-bar">
+    <span>{resumed ? <>ממשיכים כמשתתף <bdi dir="ltr">{session.maskedIdentifier}</bdi></> : <>השתתפות: <bdi dir="ltr">{session.maskedIdentifier}</bdi></>}</span>
+    <button type="button" onClick={() => startOver()}>זה לא אני / משתתף חדש</button>
+  </div>;
+  const shell = (card, wide = false) => <div className="participant-shell" dir="rtl">{resumeBar}<div className={`participant-card${wide ? ' wide' : ''}`}>{card}</div></div>;
+  const centered = (card) => <div className="participant-shell" dir="rtl">{resumeBar}<div className="participant-card center-content">{card}</div></div>;
 
-  if (phase === 'loading') return <div className="participant-shell" dir="rtl"><div className="participant-card"><Loader2 className="animate-spin" size={28} /><p>טוען ניסוי…</p></div></div>;
-  if (phase === 'unavailable') return <div className="participant-shell" dir="rtl"><div className="participant-card center-content"><Hammer size={36} /><h2>ההצטרפות עדיין לא זמינה</h2><p>{unavailable}</p></div></div>;
-  if (phase === 'not_found') return <div className="participant-shell" dir="rtl"><div className="participant-card center-content"><AlertTriangle size={36} /><h2>הניסוי לא נמצא</h2><p>ייתכן שהקישור אינו תקין.</p></div></div>;
-  if (phase === 'closed') return <div className="participant-shell" dir="rtl"><div className="participant-card center-content"><Lock size={36} /><h2>הניסוי סגור</h2><p>ההשתתפות בניסוי זה אינה פתוחה כעת.</p></div></div>;
-  if (phase === 'outside_window') {
-    const now = new Date();
-    const next = experiment?.windows?.find(w => now < new Date(w.join_opens_at));
-    return <div className="participant-shell" dir="rtl"><div className="participant-card center-content"><CalendarClock size={36} /><h2>מחוץ לחלון ההשתתפות</h2><p>{next ? `החלון הבא ייפתח ב־${formatJerusalem(next.join_opens_at)}` : 'אין חלונות השתתפות עתידיים.'}</p></div></div>;
+  if (phase === 'loading') return shell(<><Loader2 className="animate-spin" size={28} /><p>טוען ניסוי…</p></>);
+  if (phase === 'not_found') return centered(<><AlertTriangle size={36} /><h2>הניסוי לא נמצא</h2><p>ייתכן שהקישור אינו תקין.</p></>);
+  if (phase === 'error') return centered(<><AlertTriangle size={36} /><h2>לא ניתן לטעון את הניסוי</h2><p>{error || 'אירעה שגיאה. נסו שוב בעוד רגע.'}</p><button className="btn btn-primary" onClick={() => setRestarts(n => n + 1)}><RefreshCw size={16} /> ניסיון חוזר</button></>);
+  if (phase === 'closed') return centered(<><Lock size={36} /><h2>הניסוי סגור</h2><p>ההשתתפות בניסוי זה אינה פתוחה כעת.</p></>);
+  if (phase === 'over') return centered(<><Lock size={36} /><h2>הניסוי סגור</h2><p>חלונות ההשתתפות בניסוי זה הסתיימו.</p></>);
+  if (phase === 'upcoming') {
+    const next = publicInfo?.nextWindow;
+    return centered(<><CalendarClock size={36} /><h2>מחוץ לחלון ההשתתפות</h2><p data-testid="next-window">{next ? `החלון הבא ייפתח ב־${formatJerusalem(next.joinOpensAt)} (שעון ישראל)` : 'אין חלונות השתתפות עתידיים.'}</p></>);
+  }
+  if (phase === 'full') return centered(<><Users size={36} /><h2>הניסוי מלא</h2><p>{FULL_TEXT}</p></>);
+
+  if (phase === 'form') {
+    const label = experiment?.identifierLabel || 'קוד משתתף';
+    return shell(<>{header}<div className="participant-phase">שלב 1 מתוך 4 · הזדהות</div>
+      <label className="field" style={{ marginBottom: 18 }}>{label}<input value={identifier} onChange={e => setIdentifier(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleJoin(); } }} placeholder={label} autoComplete="off" autoFocus /></label>
+      {error && <div className="form-error" role="alert" style={{ marginBottom: 16 }}>{error}</div>}
+      <button className="btn btn-primary" style={{ width: '100%' }} disabled={busy || !stripDirectionMarks(identifier).trim()} onClick={() => void handleJoin()}>{busy ? <Loader2 size={17} className="animate-spin" /> : <ArrowLeft size={16} />} מעבר להוראות</button></>);
   }
 
-  if (phase === 'entering') return <div className="participant-shell" dir="rtl"><div className="participant-card"><div className="participant-header"><h1>{experiment?.title}</h1><p>{experiment?.game_title}</p></div><div className="participant-phase">שלב 1 מתוך 4 · הזדהות</div><label className="field" style={{ marginBottom: 18 }}>{experiment?.identifier_label || 'קוד משתתף'}<input value={identifier} onChange={e => setIdentifier(e.target.value)} onKeyDown={e => e.key === 'Enter' && identifier && handleJoin()} placeholder={experiment?.identifier_label || 'הזינו מזהה'} autoFocus /></label>{error && <div className="form-error" style={{ marginBottom: 16 }}>{error}</div>}<button className="btn btn-primary" style={{ width: '100%' }} disabled={busy || !identifier.trim()} onClick={handleJoin}>{busy ? <Loader2 size={17} className="animate-spin" /> : <ArrowLeft size={16} />} מעבר להוראות</button></div></div>;
-
-  if (phase === 'instructions') return <div className="participant-shell" dir="rtl"><div className="participant-card"><div className="participant-header"><h1>{experiment?.title}</h1><p>{experiment?.game_title}</p></div><div className="participant-phase">שלב 2 מתוך 4 · הוראות המשחק {quizAttempt === 2 && ' · ניסיון שני'}</div>{game?.instructions ? <SafeInstructions html={game.instructions} /> : <div className="info-note">טרם נוספו הוראות.</div>}{game?.show_table && <div style={{ marginTop: 20 }}><PayoffTable game={game} role={1} /></div>}<button className="btn btn-primary" style={{ width: '100%', marginTop: 24 }} onClick={() => setPhase('quiz')}><ArrowLeft size={16} /> מעבר לבדיקת הבנה</button></div></div>;
+  if (phase === 'instructions') {
+    const game = session.game;
+    const retry = session.quizAttempts === 1;
+    return shell(<>{header}<div className="participant-phase">שלב 2 מתוך 4 · הוראות המשחק{retry && ' · ניסיון שני'}</div>
+      {retry && <div className="form-error" role="alert" style={{ marginTop: 0, marginBottom: 16 }}>{QUIZ_RETRY_TEXT}</div>}
+      {game.instructions ? <SafeInstructions html={game.instructions} /> : <div className="info-note">טרם נוספו הוראות.</div>}
+      {game.show_table && <div style={{ marginTop: 20 }}><PayoffTable game={game} role={1} /></div>}
+      {error && <div className="form-error" role="alert">{error}</div>}
+      <button className="btn btn-primary" style={{ width: '100%', marginTop: 24 }} onClick={() => goToStep('quiz')}><ArrowLeft size={16} /> מעבר לבדיקת הבנה</button></>);
+  }
 
   if (phase === 'quiz') {
-    const allAnswered = game?.questions?.every((_, i) => quizAnswers[i] !== undefined);
-    return <div className="participant-shell" dir="rtl"><div className="participant-card"><div className="participant-header"><h1>בדיקת הבנה</h1><p>ניסיון {quizAttempt} מתוך 2 · ענו על כל השאלות</p></div>{game?.questions?.map((q, i) => <div className="quiz-question" key={i}><h3>{i + 1}. {q.question}</h3>{q.options.map((opt, j) => <label key={j} className={`quiz-option ${quizAnswers[i] === j ? 'chosen' : ''}`}><input type="radio" name={`q-${i}`} checked={quizAnswers[i] === j} onChange={() => setQuizAnswers(a => ({ ...a, [i]: j }))} />{opt}</label>)}</div>)}{error && <div className="form-error" style={{ marginBottom: 16 }}>{error}</div>}<button className="btn btn-primary" style={{ width: '100%' }} disabled={busy || !allAnswered} onClick={handleQuiz}>{busy ? <Loader2 size={17} className="animate-spin" /> : <CheckCircle2 size={16} />} בדיקת התשובות</button></div></div>;
+    const questions = session.game.questions;
+    const allAnswered = questions.every((_, i) => quizAnswers[i] !== undefined);
+    return shell(<><div className="participant-header"><h1>בדיקת הבנה</h1><p>ניסיון {session.quizAttempts + 1} מתוך 2 · ענו על כל השאלות</p></div>
+      {questions.map((q, i) => <div className="quiz-question" key={i}><h3>{i + 1}. {q.question}</h3>{q.options.map((opt, j) => <label key={j} className={`quiz-option ${quizAnswers[i] === j ? 'chosen' : ''}`}><input type="radio" name={`q-${i}`} checked={quizAnswers[i] === j} onChange={() => chooseAnswer(i, j)} />{opt}</label>)}</div>)}
+      {error && <div className="form-error" role="alert" style={{ marginBottom: 16 }}>{error}</div>}
+      <button className="btn btn-secondary" style={{ width: '100%' }} onClick={() => goToStep('instructions')}>חזרה להוראות</button>
+      <button className="btn btn-primary" style={{ width: '100%' }} disabled={busy || !allAnswered} onClick={() => void handleQuiz()}>{busy ? <Loader2 size={17} className="animate-spin" /> : <CheckCircle2 size={16} />} בדיקת התשובות</button></>);
   }
 
-  if (phase === 'lobby') return <div className="participant-shell" dir="rtl"><div className="participant-card"><ParticipantLobby participant={participant} experiment={experiment} onMatched={handleMatched} onDone={onDone} /></div></div>;
+  if (phase === 'lobby') return shell(<ParticipantLobby token={token} progress={session} onChange={onLobbyChange} onResync={() => void resync()} onUnauthorized={e => startOver(e.message)} />);
 
-  if (phase === 'game') return <div className="participant-shell" dir="rtl"><div className="participant-card wide"><ParticipantGame participantId={participant.id} interactionId={matchData.interactionId} interactionNumber={matchData.interactionNumber} isTest={matchData.isTest} onCompleted={handleCompleted} onCancelled={onCancelled} /></div></div>;
+  // The game screen arrives in stage 4; until then a matched participant sees that the match worked.
+  if (phase === 'game') {
+    const interaction = session.interaction;
+    return centered(<><Gamepad2 size={36} /><h2>נמצא שחקן נוסף</h2>
+      {interaction && <div className="participant-phase" style={{ marginBottom: 0 }}>אינטראקציה {interaction.number} מתוך {session.totalInteractions} · {interaction.isTest ? 'אינטראקציית מבחן' : 'אינטראקציית למידה'}</div>}
+      <p>{NOT_BUILT_YET}</p></>);
+  }
 
-  if (phase === 'result') return <div className="participant-shell" dir="rtl"><div className="participant-card center-content"><CheckCircle2 size={40} /><h2>האינטראקציה הסתיימה</h2><div className="result-grid"><div className="result-row"><span>הפעולה שלך</span><strong>{(resultData.role === 1 ? game.actions1 : game.actions2)[resultData.role === 1 ? resultData.action1 : resultData.action2]}</strong></div><div className="result-row"><span>הפעולה של השחקן האחר</span><strong>{(resultData.role === 1 ? game.actions2 : game.actions1)[resultData.role === 1 ? resultData.action2 : resultData.action1]}</strong></div><div className="result-row highlighted"><span>הנקודות שלך</span><strong className="points-pill">{resultData.role === 1 ? resultData.payoff1 : resultData.payoff2}</strong></div></div><button className="btn btn-primary" onClick={backToLobby}><ArrowLeft size={16} /> מעבר לאינטראקציה הבאה</button></div></div>;
+  if (phase === 'done') return centered(<><div className="done-icon"><CheckCircle2 size={48} /></div><h2>הניסוי הסתיים</h2><p>תודה על השתתפותכם.</p><div className="payment-box"><small>התשלום שלכם</small><strong>{money(session.payment?.amount)}</strong></div></>);
 
-  if (phase === 'done') return <div className="participant-shell" dir="rtl"><div className="participant-card center-content"><div className="done-icon"><CheckCircle2 size={48} /></div><h2>הניסוי הסתיים</h2><p>תודה על השתתפותכם.</p><div className="payment-box"><small>התשלום שלכם</small><strong>{money(payment?.amount)}</strong></div></div></div>;
-
-  if (phase === 'excluded') return <div className="participant-shell" dir="rtl"><div className="participant-card center-content"><AlertTriangle size={40} /><h2>ההשתתפות הסתיימה</h2><p>{excludedReason || 'לא ניתן להמשיך בניסוי.'}</p></div></div>;
+  if (phase === 'excluded') return centered(<><AlertTriangle size={40} /><h2>ההשתתפות הסתיימה</h2><p>{REASON_TEXT[session.reason] || FALLBACK_REASON}</p></>);
 
   return null;
 }

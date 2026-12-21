@@ -91,3 +91,5 @@
 .editor-panel fieldset:disabled .ql-toolbar{display:none}
 .choice-button:disabled{opacity:.6;cursor:not-allowed}
 .window-meta{display:block;font-size:10px;color:#9da58f;margin-top:4px}
+.participant-resume{max-width:680px;width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#edf3e8;border:1px solid #e1e9d9;color:#5c6f50;border-radius:8px;padding:10px 16px;margin-bottom:14px;font-size:12px}
+.participant-resume button{background:none;border:0;padding:0;color:#2f6b4f;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}

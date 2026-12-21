@@ -73,3 +73,14 @@ export function addDays(value: string, days: number): string {
 export function formatJerusalem(iso: string | Date): string {
   return new Date(iso).toLocaleString('he-IL', { timeZone: ZONE, dateStyle: 'medium', timeStyle: 'short' });
 }
+
+/** The time of day in Israel time, with seconds, as the waiting screen shows its last update. */
+export function formatJerusalemTime(iso: string | Date): string {
+  return new Date(iso).toLocaleTimeString('he-IL', {
+    timeZone: ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+}

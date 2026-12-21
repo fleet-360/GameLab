@@ -2,8 +2,8 @@
  * The typed API client: the only way the browser talks to the server (CLAUDE.md). Same-origin
  * fetch to /api, never cached. Every failure is an ApiError whose message is the Hebrew text the
  * server sent (or a generic one), with the error code and, for invalid input, the failing fields.
- * The participant routes arrive in stages 3-4 and the monitor and exports in stage 5: until then
- * their functions throw a "not built yet" ApiError.
+ * Live play arrives in stage 4 and the monitor and exports in stage 5: until then their functions
+ * throw a "not built yet" ApiError.
  */
 import type {
   AdminSessionInfo,
@@ -14,6 +14,12 @@ import type {
   FieldProblem,
   Game,
   GameInput,
+  JoinReply,
+  LobbyReply,
+  ParticipantSession,
+  PublicExperiment,
+  QuizReply,
+  ReleaseReply,
 } from './api-types';
 
 export type * from './api-types';
@@ -46,13 +52,17 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
 interface RequestOptions {
   /** An admin route answering 401 sends the browser to the admin sign-in (not for login and session). */
   readonly signInOn401?: boolean;
+  /** A participant route's token (Q7), sent as a bearer token. */
+  readonly token?: string;
 }
 
 async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
-  const init: RequestInit = { method, cache: 'no-store', credentials: 'same-origin', headers: {} };
+  const headers: Record<string, string> = {};
+  const init: RequestInit = { method, cache: 'no-store', credentials: 'same-origin', headers };
+  if (options.token !== undefined) headers.authorization = `Bearer ${options.token}`;
   if (method !== 'GET' && method !== 'DELETE') {
     // Every write declares JSON, even with no body (server/http.ts).
-    init.headers = { 'content-type': 'application/json' };
+    headers['content-type'] = 'application/json';
     init.body = JSON.stringify(body ?? {});
   }
   let response: Response;
@@ -103,19 +113,26 @@ export const api = {
     setExperimentStatus: async (id: string, status: ExperimentStatus) =>
       (await admin<{ experiment: Experiment }>('PATCH', experiment(id, '/status'), { status })).experiment,
 
-    // Stage 5: the live monitor, the CSV exports and releasing a participant (Q23).
+    /** Q23: frees the identifier of a participant who joined but never answered the quiz. */
+    releaseParticipant: async (id: string, identifier: string) =>
+      (await admin<ReleaseReply>('POST', experiment(id, '/participants/release'), { identifier })).released,
+
+    // Stage 5: the live monitor and the CSV exports.
     experimentMonitor: (_id: string): Promise<never> => Promise.resolve().then(notBuiltYet),
     exportUrl: (_id: string, _file: string): never => notBuiltYet(),
-    releaseParticipant: (_id: string, _participantId: string): Promise<never> => Promise.resolve().then(notBuiltYet),
   },
 
-  // Stages 3-4: joining, the comprehension check, matching and live play.
+  // Stage 3: the join page, joining, the comprehension check and the lobby. The join page keeps
+  // the token in browser storage per experiment and ?slot= (Q7, rule 14) and passes it here.
   participant: {
-    publicExperiment: (_id: string, _participantId: string | null): Promise<never> => Promise.resolve().then(notBuiltYet),
-    join: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
-    session: (): Promise<never> => Promise.resolve().then(notBuiltYet),
-    submitQuiz: (_answers: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
-    lobby: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
+    getExperiment: (id: string) => request<PublicExperiment>('GET', `/participant${experiment(id)}`),
+    join: (experimentId: string, identifier: string) =>
+      request<JoinReply>('POST', '/participant/join', { experimentId, identifier }),
+    session: (token: string) => request<ParticipantSession>('GET', '/participant/session', undefined, { token }),
+    submitQuiz: (token: string, answers: number[]) =>
+      request<QuizReply>('POST', '/participant/quiz', { answers }, { token }),
+    lobby: (token: string) => request<LobbyReply>('POST', '/participant/lobby', undefined, { token }),
+    // Stage 4: live play.
     state: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
     action: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
   },
