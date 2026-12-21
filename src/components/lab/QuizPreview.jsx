@@ -1,5 +1,0 @@
-import React, { useState } from 'react';
-export default function QuizPreview({ questions, attempt, onResult }) {
-  const [answers, setAnswers] = useState({});
-  return <div className="form-stack"><div className="section-heading"><h2>בדיקת הבנה</h2><p>ניסיון {attempt} מתוך 2 · בחרו תשובה אחת לכל שאלה.</p></div>{questions.map((q, i) => <section className="quiz-question" key={i}><h3>{i + 1}. {q.question}</h3>{q.options.map((option, j) => <label className={`quiz-option ${answers[i] === j ? 'chosen' : ''}`} key={j}><input type="radio" name={`quiz-${i}`} checked={answers[i] === j} onChange={() => setAnswers(a => ({ ...a, [i]: j }))} />{option}</label>)}</section>)}<button className="btn btn-primary" disabled={questions.some((_, i) => answers[i] === undefined)} onClick={() => onResult(questions.every((q, i) => q.correct_index === answers[i]))}>בדיקת התשובות</button></div>;
-}

@@ -25,6 +25,7 @@
     "server",
     "src/engine",
     "src/lib/api-types.ts",
+    "src/lib/preview-samples.ts",
     "src/lib/jerusalem-time.ts",
     "scripts",
     "tests",
