@@ -113,7 +113,7 @@ test('every participant token route answers 401 without a token, and with a forg
   await client.dispose();
 });
 
-const lobbyHeading = (page: Page) => page.getByRole('heading', { name: 'ממתינים לשידוך' });
+const lobbyHeading = (page: Page) => page.getByRole('heading', { name: 'מחפשים לך שותף למשחק' });
 // A matched participant is on the game screen (stage 4, e2e/play.spec.ts).
 const matchedHeading = (page: Page) => page.getByTestId('game-screen');
 
@@ -260,7 +260,7 @@ test('two browser contexts are matched within 3 seconds (rule 8)', async ({ brow
   await Promise.all([first, second].map((page) => expect(matchedHeading(page)).toBeVisible({ timeout: 3000 })));
   expect(Date.now() - started).toBeLessThan(3000);
   for (const page of [first, second]) {
-    await expect(page.getByTestId('game-interaction')).toHaveText('אינטראקציה 1 מתוך 3 · למידה');
+    await expect(page.getByTestId('game-interaction')).toHaveText('1 מתוך 3');
     await page.context().close();
   }
 });
