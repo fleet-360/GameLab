@@ -43,6 +43,23 @@ export function interactionsPerParticipant(experiment: Pick<MatchExperiment, 'le
 }
 
 /**
+ * Rule 8, Q30: who the caller could be paired with: the other live waiting participants who still
+ * have interactions to play, ordered by id. The lobby checks this without locks first, and takes
+ * the experiment's lock to match only when someone is there.
+ */
+export function partnerCandidates(
+  caller: PoolParticipant,
+  waiting: readonly PoolParticipant[],
+  experiment: Pick<MatchExperiment, 'learning_interactions'>,
+  now: Date,
+): PoolParticipant[] {
+  const total = interactionsPerParticipant(experiment);
+  return waiting
+    .filter((p) => p.id !== caller.id && p.completed_interactions < total && isLive(p, now))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
  * Rule 8, Q3: a uniform pick among the live waiting participants, skipping the caller's last
  * partner while anyone else can be picked (Q30). Candidates are ordered by id first, so the pick
  * depends only on who is waiting and on the random source.
@@ -54,10 +71,7 @@ export function pickPartner(
   now: Date,
   rng: Rng,
 ): PoolParticipant | null {
-  const total = interactionsPerParticipant(experiment);
-  const candidates = waiting
-    .filter((p) => p.id !== caller.id && p.completed_interactions < total && isLive(p, now))
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const candidates = partnerCandidates(caller, waiting, experiment, now);
   const fresh = candidates.filter((p) => !isRepeat(caller, p));
   const pool = fresh.length > 0 ? fresh : candidates;
   return pool.length === 0 ? null : (pool[drawIndex(rng, pool.length)] ?? null);
