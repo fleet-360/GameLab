@@ -95,8 +95,10 @@ test('every participant token route answers 401 without a token, and with a forg
   const tokenRoutes = routes.filter((r) => r.auth === 'participant');
   expect(tokenRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual([
     'GET /api/participant/session',
+    'POST /api/participant/action',
     'POST /api/participant/lobby',
     'POST /api/participant/quiz',
+    'POST /api/participant/state',
   ]);
   const client = await playwright.request.newContext({ baseURL });
   const forged = `v1.${SOME_ID}.${SOME_ID}.4102444800000.AAAA`;
@@ -112,7 +114,8 @@ test('every participant token route answers 401 without a token, and with a forg
 });
 
 const lobbyHeading = (page: Page) => page.getByRole('heading', { name: 'ממתינים לשידוך' });
-const matchedHeading = (page: Page) => page.getByRole('heading', { name: 'נמצא שחקן נוסף' });
+// A matched participant is on the game screen (stage 4, e2e/play.spec.ts).
+const matchedHeading = (page: Page) => page.getByTestId('game-screen');
 
 /**
  * Joins in the page and passes the quiz on the first attempt. A participant whose first lobby
@@ -257,7 +260,7 @@ test('two browser contexts are matched within 3 seconds (rule 8)', async ({ brow
   await Promise.all([first, second].map((page) => expect(matchedHeading(page)).toBeVisible({ timeout: 3000 })));
   expect(Date.now() - started).toBeLessThan(3000);
   for (const page of [first, second]) {
-    await expect(page.getByText('אינטראקציה 1 מתוך 3 · אינטראקציית למידה')).toBeVisible();
+    await expect(page.getByTestId('game-interaction')).toHaveText('אינטראקציה 1 מתוך 3 · למידה');
     await page.context().close();
   }
 });

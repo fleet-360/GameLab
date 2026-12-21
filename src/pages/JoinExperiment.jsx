@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Loader2, Lock, ArrowLeft, CheckCircle2, AlertTriangle, CalendarClock, Users, Gamepad2, RefreshCw } from 'lucide-react';
-import { api, NOT_BUILT_YET } from '@/lib/api';
+import { Loader2, Lock, ArrowLeft, CheckCircle2, AlertTriangle, CalendarClock, Users, RefreshCw } from 'lucide-react';
+import { api } from '@/lib/api';
 import { formatJerusalem } from '@/lib/jerusalem-time';
 import { participantKey, tokenStore, uiStore } from '@/lib/participant-storage';
 import { stripDirectionMarks } from '@/engine';
 import PayoffTable from '@/components/lab/PayoffTable';
 import SafeInstructions from '@/components/lab/SafeInstructions';
 import ParticipantLobby from '@/components/lab/ParticipantLobby';
+import ParticipantGame from '@/components/lab/ParticipantGame';
 
 // Texts by reason code (docs/port-map.md, "JoinExperiment reason texts"); left_while_waiting uses Q37's text.
 const REASON_TEXT = {
@@ -20,6 +21,15 @@ const REASON_TEXT = {
 const FALLBACK_REASON = 'לא ניתן להמשיך בניסוי.';
 const QUIZ_RETRY_TEXT = 'לפחות תשובה אחת אינה נכונה. קראו שוב את ההוראות ונסו פעם נוספת.'; // Q18
 const FULL_TEXT = 'הניסוי מלא כרגע, נסו שוב בעוד כמה דקות'; // rule 16
+// Q17: the notice above the lobby's waiting text after an interaction was cut short, by end_reason.
+const DROPOUT_NOTICE = 'השחקן השני התנתק באמצע האינטראקציה, והיא לא תיספר. מחפשים לכם שחקן חדש.';
+const CUT_SHORT_NOTICE = {
+  no_heartbeat: DROPOUT_NOTICE,
+  turn_not_seen: DROPOUT_NOTICE,
+  missed_both_chances: 'השחקן השני לא בחר פעולה בזמן, והאינטראקציה לא תיספר. מחפשים לכם שחקן חדש.',
+};
+// Q21: the result screen moves on after 10 seconds, or at once on a click.
+const RESULT_SECONDS = 10;
 
 // The join page's state, from the server (Q15, Q33): which screen it shows before anyone joins.
 const PUBLIC_PHASE = { open: 'form', full: 'full', upcoming: 'upcoming', over: 'over', closed: 'closed' };
@@ -46,7 +56,12 @@ export default function JoinExperiment() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [restarts, setRestarts] = useState(0);
+  const [result, setResult] = useState(null);
+  const [resultLeft, setResultLeft] = useState(RESULT_SECONDS);
+  const [notice, setNotice] = useState('');
   const busyRef = useRef(false);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   /** Shows the screen for the participant's status; entering resumes its own step (instructions or quiz). */
   const applySession = useCallback((next) => {
@@ -85,6 +100,7 @@ export default function JoinExperiment() {
     // In the same update as the session: no step that needs a session renders without one.
     setPhase('loading');
     setToken(null); setSession(null); setResumed(false); setIdentifier(''); setQuizAnswers({});
+    setResult(null); setNotice('');
     setError(message);
     setRestarts(n => n + 1);
   }, [key]);
@@ -208,7 +224,45 @@ export default function JoinExperiment() {
     }
   };
 
-  const onLobbyChange = (progress) => applySession({ ...session, ...progress });
+  const onLobbyChange = (progress) => {
+    setNotice('');
+    applySession({ ...session, ...progress });
+  };
+
+  // Every game reply carries the participant's own progress; the page keeps it with the session.
+  const progressOf = ({ view: _view, ...progress }) => progress;
+  const onGameReply = (reply) => setSession(s => ({ ...s, ...progressOf(reply) }));
+  const onGameEnded = (reply) => {
+    const next = { ...sessionRef.current, ...progressOf(reply) };
+    if (reply.view.status === 'completed') {
+      setSession(next);
+      setResult(reply.view);
+      setPhase('result');
+      return;
+    }
+    // Cut short (rules 6 and 7): a player sent back to the pool sees why (Q17); a dropped or
+    // excluded one sees their own final screen.
+    if (next.status === 'waiting') setNotice(CUT_SHORT_NOTICE[reply.view.endReason] ?? '');
+    applySession(next);
+  };
+
+  /** Leaves the result screen: the lobby, or after the last interaction the final screen. */
+  const leaveResult = useCallback(() => {
+    setResult(null);
+    applySession(sessionRef.current);
+  }, [applySession]);
+
+  useEffect(() => {
+    if (phase !== 'result') return undefined;
+    const started = Date.now();
+    setResultLeft(RESULT_SECONDS);
+    const timer = setInterval(() => {
+      const left = RESULT_SECONDS - Math.floor((Date.now() - started) / 1000);
+      if (left > 0) setResultLeft(left);
+      else { clearInterval(timer); leaveResult(); }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [phase, leaveResult]);
 
   const experiment = session?.experiment ?? publicInfo?.experiment;
   const header = experiment && <div className="participant-header"><h1>{experiment.title}</h1><p>{experiment.gameTitle}</p></div>;
@@ -261,17 +315,29 @@ export default function JoinExperiment() {
       <button className="btn btn-primary" style={{ width: '100%' }} disabled={busy || !allAnswered} onClick={() => void handleQuiz()}>{busy ? <Loader2 size={17} className="animate-spin" /> : <CheckCircle2 size={16} />} בדיקת התשובות</button></>);
   }
 
-  if (phase === 'lobby') return shell(<ParticipantLobby token={token} progress={session} onChange={onLobbyChange} onResync={() => void resync()} onUnauthorized={e => startOver(e.message)} />);
+  if (phase === 'lobby') return shell(<ParticipantLobby token={token} progress={session} notice={notice} onChange={onLobbyChange} onResync={() => void resync()} onUnauthorized={e => startOver(e.message)} />);
 
-  // The game screen arrives in stage 4; until then a matched participant sees that the match worked.
-  if (phase === 'game') {
-    const interaction = session.interaction;
-    return centered(<><Gamepad2 size={36} /><h2>נמצא שחקן נוסף</h2>
-      {interaction && <div className="participant-phase" style={{ marginBottom: 0 }}>אינטראקציה {interaction.number} מתוך {session.totalInteractions} · {interaction.isTest ? 'אינטראקציית מבחן' : 'אינטראקציית למידה'}</div>}
-      <p>{NOT_BUILT_YET}</p></>);
+  if (phase === 'game') return shell(<ParticipantGame token={token} onReply={onGameReply} onEnded={onGameEnded} onResync={() => void resync()} onUnauthorized={e => startOver(e.message)} />, true);
+
+  // Both players' final actions and points (Q19), then the lobby or the final screen (Q21).
+  if (phase === 'result' && result) {
+    const last = session.status === 'done';
+    return centered(<><CheckCircle2 size={40} /><h2>האינטראקציה הסתיימה</h2>
+      <div className="result-grid" data-testid="result">
+        <div className="result-row"><span>הפעולה שלך</span><strong>{result.actions.mine[result.myAction]}</strong></div>
+        <div className="result-row"><span>הפעולה של השחקן האחר</span><strong>{result.actions.other[result.otherAction]}</strong></div>
+        <div className="result-row highlighted"><span>הנקודות שלך</span><strong className="points-pill">{result.points?.mine}</strong></div>
+        <div className="result-row"><span>הנקודות של השחקן האחר</span><strong>{result.points?.other}</strong></div>
+      </div>
+      <button className="btn btn-primary" onClick={leaveResult}><ArrowLeft size={16} /> {last ? 'מעבר לסיכום הניסוי' : 'מעבר לאינטראקציה הבאה'} ({resultLeft})</button></>);
   }
 
-  if (phase === 'done') return centered(<><div className="done-icon"><CheckCircle2 size={48} /></div><h2>הניסוי הסתיים</h2><p>תודה על השתתפותכם.</p><div className="payment-box"><small>התשלום שלכם</small><strong>{money(session.payment?.amount)}</strong></div></>);
+  if (phase === 'done') {
+    const payment = session.payment;
+    return centered(<><div className="done-icon"><CheckCircle2 size={48} /></div><h2>הניסוי הסתיים</h2><p>תודה על השתתפותכם.</p>
+      <div className="payment-box"><small>התשלום שלכם</small><strong data-testid="payment-amount">{money(payment?.amount)}</strong>
+        {payment && <small className="payment-source" data-testid="paid-interaction">לפי אינטראקציה {payment.interactionNumber} · {payment.isTest ? 'אינטראקציית מבחן' : 'אינטראקציית למידה'}</small>}</div></>);
+  }
 
   if (phase === 'excluded') return centered(<><AlertTriangle size={40} /><h2>ההשתתפות הסתיימה</h2><p>{REASON_TEXT[session.reason] || FALLBACK_REASON}</p></>);
 

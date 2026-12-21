@@ -1,11 +1,12 @@
 /**
  * The typed API client: the only way the browser talks to the server (CLAUDE.md). Same-origin
  * fetch to /api, never cached. Every failure is an ApiError whose message is the Hebrew text the
- * server sent (or a generic one), with the error code and, for invalid input, the failing fields.
- * Live play arrives in stage 4 and the monitor and exports in stage 5: until then their functions
- * throw a "not built yet" ApiError.
+ * server sent (or a generic one), with the error code and, for invalid input, the failing fields;
+ * a refused game action's error also carries the current state. The monitor and exports arrive in
+ * stage 5: until then their functions throw a "not built yet" ApiError.
  */
 import type {
+  ActionBody,
   AdminSessionInfo,
   ApiErrorBody,
   Experiment,
@@ -14,6 +15,7 @@ import type {
   FieldProblem,
   Game,
   GameInput,
+  GameReply,
   JoinReply,
   LobbyReply,
   ParticipantSession,
@@ -31,6 +33,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly fields: readonly FieldProblem[] = [],
+    /** A refused game action's current state (rule 4): the game screen shows it at once. */
+    readonly state: GameReply | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -77,7 +81,9 @@ async function request<T>(method: string, path: string, body?: unknown, options:
   if (response.status === 401 && options.signInOn401 && window.location.pathname !== '/admin-login') {
     window.location.assign('/admin-login');
   }
-  if (isErrorBody(payload)) throw new ApiError(payload.error, response.status, payload.code, payload.fields ?? []);
+  if (isErrorBody(payload)) {
+    throw new ApiError(payload.error, response.status, payload.code, payload.fields ?? [], payload.state ?? null);
+  }
   throw new ApiError(SERVER_ERROR, response.status, 'internal');
 }
 
@@ -122,8 +128,9 @@ export const api = {
     exportUrl: (_id: string, _file: string): never => notBuiltYet(),
   },
 
-  // Stage 3: the join page, joining, the comprehension check and the lobby. The join page keeps
-  // the token in browser storage per experiment and ?slot= (Q7, rule 14) and passes it here.
+  // The join page, joining, the comprehension check and the lobby (stage 3), and live play
+  // (stage 4). The join page keeps the token in browser storage per experiment and ?slot= (Q7,
+  // rule 14) and passes it here.
   participant: {
     getExperiment: (id: string) => request<PublicExperiment>('GET', `/participant${experiment(id)}`),
     join: (experimentId: string, identifier: string) =>
@@ -132,8 +139,9 @@ export const api = {
     submitQuiz: (token: string, answers: number[]) =>
       request<QuizReply>('POST', '/participant/quiz', { answers }, { token }),
     lobby: (token: string) => request<LobbyReply>('POST', '/participant/lobby', undefined, { token }),
-    // Stage 4: live play.
-    state: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
-    action: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
+    /** The current or last interaction: the heartbeat while it lasts (rule 7), nothing once it ended (Q21). */
+    state: (token: string) => request<GameReply>('POST', '/participant/state', undefined, { token }),
+    /** A decision; the reply is the new state. A refusal is an ApiError whose `state` is the current one. */
+    action: (token: string, body: ActionBody) => request<GameReply>('POST', '/participant/action', body, { token }),
   },
 };
