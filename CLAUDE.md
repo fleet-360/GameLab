@@ -18,7 +18,7 @@ We are migrating off Base44, whose per-minute rate limits cannot hold a class of
 - **Live updates:** polling, no realtime service. The client polls its own state every 1.5 seconds while waiting for the other player or for a match, and every 5 seconds otherwise. Every action response returns the new state at once.
 - **Sweep:** due timeouts and dropouts are applied lazily at the start of every lobby, game-state, status and export request, at most once every 15 seconds per experiment (claimed atomically through `experiments.swept_at`). `/api/sweep`, protected by a secret, is also called by Vercel Cron: every minute on Vercel Pro, at most daily on Hobby (Hobby rejects deployments whose crons run more often). The lazy sweep alone must be enough for correct behaviour.
 - **Migrations:** plain SQL files in `db/migrations`, applied in order by a small runner.
-- **Tests:** Vitest for the engine and the API (handlers run against PGlite, no hosted database), Playwright for end-to-end. CI also runs the schema tests on Postgres 18 (`postgres:18-alpine`), and fails if `src/engine` falls to 95% line coverage or below.
+- **Tests:** Vitest for the engine and the API (handlers run against PGlite, no hosted database), Playwright for end-to-end, and a simulation harness (`pnpm simulate`) in which bot participants play whole experiments over HTTP on a real Postgres. CI also runs the schema tests and a short simulation on Postgres 18 (`postgres:18-alpine`), and fails if `src/engine` falls to 95% line coverage or below.
 - **Package manager:** pnpm (`corepack enable` if it is missing).
 
 ## Commands
@@ -31,6 +31,7 @@ pnpm typecheck        # tsc --noEmit over api/, server/, src/, scripts/, tests/,
 pnpm test             # Vitest: engine, migrations, schema and handlers against PGlite
 pnpm test:coverage    # pnpm test with coverage; fails if src/engine falls to 95% line coverage or below (CI)
 pnpm test:postgres    # the schema and engine-schema tests on the Postgres server at $TEST_POSTGRES_URL (CI: postgres:18-alpine)
+pnpm simulate         # bot classes play whole experiments over HTTP on $TEST_POSTGRES_URL, checked against the engine (--bots 2,7,20 --runs 50 --parallel 15)
 pnpm test:e2e         # Playwright: the admin screens in Chromium and the API over HTTP, against the dev servers on an in-memory PGlite
 pnpm db:migrate       # apply db/migrations to $DATABASE_URL (from the environment or .env)
 pnpm db:seed          # add the three example games (left alone if there), to $DATABASE_URL or else the local PGlite; stop pnpm dev first on PGlite
@@ -58,13 +59,13 @@ src/                 React + Vite frontend (screens ported from the reference)
   lib/api.ts         typed API client
 db/migrations/       NNNN_name.sql, applied in order, never edited once merged
 scripts/             command-line entry points (dev, dev-api, migrate, seed)
-tests/               Vitest
+tests/               Vitest; tests/simulation/ is the simulation harness that pnpm simulate runs
 e2e/                 Playwright
 docs/port-map.md     Base44 -> new app map, and reference contradictions
 docs/decisions.md    answers to Q1-Q32, marked where they affect a game rule or export column
 docs/private/        gitignored client material
 reference/base44/    Base44 export, read-only
-.github/workflows/   CI: lint, typecheck, test:coverage and test:e2e; the schema tests on Postgres 18
+.github/workflows/   CI: lint, typecheck, test:coverage and test:e2e; the schema tests and a short simulation on Postgres 18
 ```
 
 ## Engineering rules

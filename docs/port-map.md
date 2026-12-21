@@ -972,10 +972,11 @@ Port:
   If the interaction ends in this call, the participant's heartbeat stays cleared (see "Interaction state machine").
 - Every state call on a live interaction is a heartbeat (rule 7); there is no 20 s throttle. A call that finds the interaction already ended writes none (Q21).
 - No RoundSignal, no patching of old rows, no 429 bookkeeping.
-- Response:
+- Response (`GameReply` in `src/lib/api-types.ts`):
   - the participant's view, from `src/engine/view.ts`: whose turn it is and the deadline to count down (rule 13); while the player waits, the other player's deadline (Q16)
   - its `version`
-  - `serverNow`, for the countdown (rule 13)
+  - `serverNow`, for the countdown (rule 13): the transaction's `now`, the same time the view was built with
+  - the caller's progress, as the lobby sends it: status and reason, completed and total interactions, and once done the payment with the paid interaction's own number and test flag (rule 11)
 - A cancelled interaction's view carries its end reason (`endReason`). The view cannot tell which player left, because the interaction row is the same for both, so the response, like every action response, also carries the caller's own `status` and reason from `participants`. The partner then sees the message rule 7 requires (text: Q17), and a player who was dropped or excluded gets the excluded screen.
 - For an interaction that has already ended, the route returns its final view and writes nothing, not even the heartbeat (see "Interaction state machine").
 
@@ -1002,12 +1003,13 @@ Caller: `src/components/lab/ParticipantGame.jsx:163`.
 
 | Sub-action | Route and body | Handler |
 |---|---|---|
-| Initial choice | `POST /api/participant/action {kind: 'initial', actionIndex, chance}` | `gameAction` |
-| Change | `POST /api/participant/action {kind: 'change', actionIndex, version}` | `gameAction` |
-| Keep | `POST /api/participant/action {kind: 'keep', version}` | `gameAction` |
+| Initial choice | `POST /api/participant/action {interactionId, kind: 'initial', actionIndex, chance}` | `gameAction` |
+| Change | `POST /api/participant/action {interactionId, kind: 'change', actionIndex, version}` | `gameAction` |
+| Keep | `POST /api/participant/action {interactionId, kind: 'keep', version}` | `gameAction` |
 
 Port:
 - Auth: the token. The interaction is the participant's current one.
+- `interactionId` names the interaction the click was made on (stage 4). A click from an earlier interaction's screen, sent after the next match, gets 409 `ended` and is never applied to the new interaction; the call still counts as a state call on the current one, whose view the reply carries. `version` alone cannot tell the two interactions apart, because both start at version 0.
 - Atomicity: one `changeInteraction` call does four things in order: apply due transitions, write the heartbeat, apply the action, stamp seen for the caller's next decision. It returns the new state with the caller's own participant `status` and reason, as the state route does, because an action can be the first call to find the caller excluded or dropped.
 - Every action on a live interaction is a heartbeat (rule 7). An action that finds the interaction already ended gets 409 and writes nothing, not even the heartbeat, like the state route (Q21).
 - `kind` is explicit, so a missing action is never treated as a keep. The client sends `keep` for a click on the current action (see "## Frontend: routes, screens and packages"), because the ported screen shows that action as a button (`src/components/lab/ParticipantGame.jsx:232-238`). A `change` naming the current action is still treated as a keep, as today (`base44/functions/gameAction/entry.ts:107`).
@@ -1412,7 +1414,7 @@ The reference has no transactions:
 
 #### When it runs
 
-At the start of every lobby, state, monitor and export request, for that request's experiment. The claim runs as its own statement, before the request's own transaction. Stage 3 runs it from the lobby route, with step 2 only; stage 4 adds step 1 and the state route, and stage 5 the monitor and export routes.
+At the start of every lobby, state, monitor and export request, for that request's experiment. The claim runs as its own statement, before the request's own transaction. Stage 3 ran it from the lobby route, with step 2 only; stage 4 added step 1 and the state route; stage 5 adds the monitor and export routes, which do not exist yet.
 
 #### The claim
 
@@ -1449,10 +1451,10 @@ The claim does not move `experiments.updated_at`: `experiments_set_updated_at` s
 
 #### The cron route
 
-- `GET /api/sweep` needs `Authorization: Bearer CRON_SECRET`; without it the route answers 401.
-- It sweeps every experiment that has in-progress interactions or waiting participants, through the same claim, and returns counts.
-- The `vercel.json` cron runs it daily on Hobby (Hobby rejects more frequent crons) and every minute on Pro.
-- Correctness never depends on it.
+- `GET /api/sweep` (`api/sweep.ts`, `server/handlers/sweep.ts`) needs `Authorization: Bearer CRON_SECRET`; without it the route answers 401 `sweep_unauthorized`, and without the variable 500 `misconfigured`.
+- It sweeps every experiment that has in-progress interactions or waiting participants, through the same claim, and returns counts (`SweepReply`): experiments found, experiments swept, interactions changed and waiting participants dropped.
+- The `vercel.json` cron runs it daily at 03:00 UTC on Hobby (Hobby rejects more frequent crons); on Pro the schedule can become every minute.
+- Correctness never depends on it: the simulation harness (below) also ends runs with it, but its bots' own calls and the lazy sweep end every interaction a run abandons.
 
 #### Compared with the reference
 
@@ -1460,6 +1462,25 @@ The claim does not move `experiments.updated_at`: `experiments_set_updated_at` s
 - That pass required a signed-in Base44 admin (`base44/functions/closeStaleInteractions/entry.ts:9-11`). The port's lazy sweep needs no caller identity, and the cron uses a shared secret.
 - The pass handled at most 200 interactions across all experiments and 500 waiting participants, and it stopped at the first error (`base44/functions/closeStaleInteractions/entry.ts:15`, `base44/functions/closeStaleInteractions/entry.ts:28`, `base44/functions/closeStaleInteractions/entry.ts:58-60`).
 - Inside requests, the reference advanced only the caller's own interaction, one transition per call (`base44/functions/gameState/entry.ts:39`, `base44/shared/roundLogic.ts:369-480`). An interaction that both players had left stayed open until the 5-minute pass.
+
+### The simulation harness
+
+`pnpm simulate` (`scripts/simulate.ts`, `tests/simulation/`), stage 4. Classes of bot participants play whole experiments through the HTTP API against the Postgres server at `$TEST_POSTGRES_URL`, each run on a database of its own, migrated by the runner and dropped afterwards (`--keep` keeps the database of a run that found a problem).
+
+- **Server.** The API runs in-process behind a plain Node HTTP server on 127.0.0.1, through `server/http.ts` and `server/routes.ts` as in the `api/` files. Each request opens its own `Db`; they share one connection pool, so a run does not open a connection per request.
+- **Researcher.** Signs in with a random password, builds a random game (2 to 4 actions a side, payoffs with decimals and below zero, 1 to 3 questions), approves it, and opens an experiment with a random mode, 1 to 3 learning interactions, a decision time of 5 to 10 s and one open window.
+- **Bots** (`tests/simulation/bot.ts`). Each joins within the first 4 seconds, reads, and answers the check, sometimes wrongly once or twice (rule 10), or leaves before passing it (Q38). It polls the lobby every 1.5 s and plays as the game screen does: state every 1.5 s while the other player decides and every 5 s on its own decision. It chooses at random, takes 3% to 110% of the decision time, so some clicks arrive after the deadline (rule 3, Q11), and sometimes lets the time run out (rules 5 and 6). It sends stale clicks (an old version, the other chance, or an earlier interaction) and double clicks, refreshes the page (the session call, then the screen's own call), and closes the tab, for good or for up to 50 s. It stays on the result screen for up to 3 s.
+- **End of a run.** Once nobody is left who could still be matched (no bot entering, playing or away for a while, and at most one in the lobby), the researcher ends the window, so rule 9 drops whoever waits, and `GET /api/sweep` is called every 2 s until no interaction is in progress and nobody waits or plays.
+- **Checks** (`tests/simulation/invariants.ts`), read from the database:
+  - every interaction is completed or incomplete, with `ended_at`, and `event_seq` equals its event count, numbered from 1;
+  - every participant is done, excluded or dropped; entering only if they never passed the check and left (Q38);
+  - each interaction is replayed through the engine (`tests/simulation/replay.ts`) from `startInteraction` at `started_at`, with every state and action call whose reply showed it, at the reply's `serverNow`, and a clock at each time a sweep wrote events. Every stored event must come out of the engine in order, field by field (times, `seen_at`, `decision_ms`, metadata and the recorded draw), the final row must be the engine's, and every reply must be the engine's view at that moment. Transactions that read the same millisecond are tried in every order. `tests/simulation-replay.test.ts` shows the replay explains a real game and reports a changed event field, a missing or extra event, a changed row, a missing call, a changed view and a changed draw;
+  - completed interactions match `completed_interactions`, each interaction carries the participant's own number and test flag (rule 8), and nobody is in two interactions at once;
+  - done exactly when every interaction was played, with exactly one payment: a completed interaction of their own, for points × conversion (rule 11, Q13, Q31), the amount every reply showed them;
+  - reasons match the events: `missed_both_chances` with a `timeout_excluded`, `no_heartbeat` and `turn_not_seen` with a `disconnect` of that reason, `quiz_failed` with two failed attempts and no interaction, `left_while_waiting` with neither, and nobody plays on after an interaction dropped or excluded them;
+  - no request got a 500.
+- **Summary.** Each run prints a line, and the end a summary per class size: interactions, events, calls replayed, interactions a sweep changed, same-millisecond transactions, how often the bots did each thing, and the share of payments drawn from the test interaction (rule 11: 80%).
+- **Runs.** Stage 4 ran it 50 times each with 2, 7 and 20 bots on a local `postgres:18-alpine`. CI runs one class each of 2, 7 and 20 bots in the Postgres 18 job.
 
 ### Timing constants
 
@@ -1528,7 +1549,11 @@ The claim does not move `experiments.updated_at`: `experiments_set_updated_at` s
 
 #### Cron
 
-- `/api/sweep` compares the bearer token with `CRON_SECRET` in constant time. A failure gets 401.
+- `/api/sweep` compares the bearer token with `CRON_SECRET` in constant time: both are hashed with SHA-256 and the digests compared with `timingSafeEqual`, so neither content nor length leaks. A failure gets 401.
+
+#### Signatures
+
+- The admin session cookie, the device cookie and the participant token carry an HMAC-SHA256 signature in base64url. `server/auth.ts` compares the signature as text, exactly as issued, in constant time. Until stage 4 it compared the decoded bytes, so a signature whose last character was spelled differently (base64url's unused low bits) still passed: no forgery, since the bytes had to match, but a second spelling of every token. A stage 3 test that changed the last character failed about one run in sixteen because of it.
 
 #### Environment variables
 
@@ -1701,7 +1726,7 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 
 **`JoinExperiment` screens**
 
-- The screens are: loading, not found, closed, outside window, full (new), identifier, instructions, quiz, lobby, game, result, done and excluded. Stage 3 adds an error screen with a retry button for a server that does not answer, and shows the closed screen after the last window with its own sentence, 'חלונות ההשתתפות בניסוי זה הסתיימו.'. In stage 3 the game screen is a placeholder that shows the match worked; the result screen comes with live play in stage 4.
+- The screens are: loading, not found, closed, outside window, full (new), identifier, instructions, quiz, lobby, game, result, done and excluded. Stage 3 adds an error screen with a retry button for a server that does not answer, and shows the closed screen after the last window with its own sentence, 'חלונות ההשתתפות בניסוי זה הסתיימו.'. Stage 4 replaced stage 3's placeholder with the ported game screen and added the result screen: the final actions and both players' points (Q19) for 10 seconds, then the lobby (Q21), or after the last interaction the done screen, which shows the amount and the paid interaction by the participant's own number and test flag. After an interaction cut short, the lobby shows Q17's notice.
 - The server decides the window state, so the browser-clock checks (`src/pages/JoinExperiment.jsx:58-60`, `:105-106`) go.
 
 **`JoinExperiment` reason texts**
@@ -1720,7 +1745,8 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 - Initial phase: `initial`.
 - Own turn: `keep` for the keep button, or for a click on the current action. `base44/functions/gameAction/entry.ts:107` already treats such a click as a keep.
 - Any other click: `change`.
-- `change` and `keep` carry the state version they answer, and `initial` carries the chance it answers: 2 when the view showed `myDecision.secondChance`, otherwise 1 (see "Stale-action protection").
+- `change` and `keep` carry the state version they answer, and `initial` carries the chance it answers: 2 when the view showed `myDecision.secondChance`, otherwise 1 (see "Stale-action protection"). Every action also names its interaction (`interactionId`, see "gameAction").
+- A refused click (409, or 400 for an action the game does not have) shows the state the reply carries, with no error text: the new state already says what happened, for example the second chance, the other player's turn or the result. A network error or a 500 shows its text and unlocks the buttons.
 
 **`ParticipantGame` removals.** These go: `isRateLimited` and the backoff constants (`src/components/lab/ParticipantGame.jsx:14-20`), `reportRateLimit` (`:31-39`), the signal refs (`:43-46`) and the 'עומס זמני, מנסה שוב' notice (`:49,86,128,171,187`). The 'דגימה אחרונה:' status line stays (`src/components/lab/ParticipantGame.jsx:181-189`).
 
@@ -2162,7 +2188,7 @@ These break no numbered rule.
 
 ## Open questions
 
-Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Q37-Q39 came up in stage 3 and were settled as proposed at the start of stage 4. Questions from stage 4 on start at Q40. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Q37-Q39 came up in stage 3 and were settled as proposed at the start of stage 4. Q40-Q41 came up in stage 4. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2205,6 +2231,8 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q37 | One text for `left_while_waiting` that covers both of rule 9's causes, silence and the session's end? | 9 | Yes |
 | Q38 | A participant who never passes the quiz stays `entering`, and one who passes after the session end is dropped at their first lobby call? | 9, 10; participants.csv `status` | Yes |
 | Q39 | The forget button tells the server nothing, so a forgotten waiting participant stays in the pool until their heartbeat is 30 s old? | 7, 8 | Yes |
+| Q40 | The new participant texts of stage 4: the other player's countdown, the last result's button, the paid interaction, and the refusal texts? | 6, 11, 13 | Open; the code follows the proposal |
+| Q41 | Give Preview deployments their own Neon branch now, as `CLAUDE.md` requires, instead of the hosted database? | none | Open; nothing in the code depends on it |
 
 ### Q1: Initial decision never received
 
@@ -2535,6 +2563,27 @@ Should the 'זה לא אני / משתתף חדש' button tell the server?
 - Proposal: no. The button deletes the token in this browser only. A forgotten waiting participant stays in the pool until their last heartbeat is 30 seconds old, so a match in that time is possible; their partner then waits up to 45 seconds for rule 7, and that interaction does not count toward the partner's quota. It needs a session left waiting by someone else on a shared computer, which the resume bar is there to catch.
 - If yes: a new participant route drops a waiting participant as `left_while_waiting` when the button is pressed. An entering participant keeps their row, so the researcher can still release them (Q23).
 
+### Q40: New participant texts
+
+Stage 4 needed texts that neither the reference nor the rules give. Are these right?
+- Reference: the game screen counts down only the player's own time; the result screen always offers the next interaction; the final screen shows the amount alone; the server's refusals have Hebrew texts only for a repeated initial choice and for a click out of turn (`base44/functions/gameAction/entry.ts:55-60`, `:101-103`), which the port keeps.
+- Rules: 13 (whose turn, the countdown), 6 (a click on a chance that has closed) and 11 (the payment).
+- Proposal, as built:
+  - while the player waits, the other player's countdown (Q16): 'לשחקן השני נותרו {n} שניות'; until the other player's decision has been shown to them, it has no deadline (rule 3), so no countdown shows;
+  - the result screen's button after the last interaction: 'מעבר לסיכום הניסוי ({n})', counting down Q21's 10 seconds; otherwise the reference's 'מעבר לאינטראקציה הבאה';
+  - under the amount on the final screen: 'לפי אינטראקציה {n} · אינטראקציית מבחן' or '· אינטראקציית למידה', by the participant's own number (rule 8);
+  - the refusal texts in `server/errors.ts`: `ended` 'האינטראקציה כבר הסתיימה, והבחירה לא נקלטה.', `stale_version` 'המצב השתנה לפני שהבחירה נקלטה. בדקו את המצב העדכני ובחרו שוב.', `stale_chance` 'הזמן לבחירה נגמר לפני שהיא נקלטה.', `not_seen` 'ההחלטה עוד לא הוצגה לכם. בדקו את המצב העדכני ובחרו שוב.', `invalid_action` 'הפעולה שנבחרה אינה חלק מהמשחק.', `no_interaction` 'עדיין לא שובצתם לאינטראקציה.'. The game screen shows none of them: it shows the state the refusal carries (see "`ParticipantGame` action kinds"). They reach only other clients of the API.
+- If no: give the wording; each text is in one place (`src/components/lab/ParticipantGame.jsx`, `src/pages/JoinExperiment.jsx`, `server/errors.ts`).
+
+### Q41: Preview deployments and the hosted database
+
+Should Preview get its own database now?
+- Today: the Vercel project has one Neon database, and pull requests get preview links that use it, as production does. `CLAUDE.md` asks for Preview and Development to use their own secrets and Neon branch, never the production database.
+- Rule: none; deployment notes in `CLAUDE.md`.
+- Why it matters: a preview of a pull request runs that branch's code against the production data, so a game played on a preview link lands in the same experiments, and a branch that needs a new migration fails there until the migration reaches `main`. Migrations run only from `main`, by hand, so a preview never changes the schema itself.
+- Proposal: yes, before real participants or the classroom load test (stage 6), whichever comes first: create a Neon branch for Preview (and one for Development), set Preview's `DATABASE_URL` and its own `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, `PARTICIPANT_TOKEN_SECRET` and `CRON_SECRET` in Vercel, and migrate that branch from the pull request's branch when it adds a migration. This is a change in the Vercel and Neon dashboards; nothing in the code changes.
+- If no: keep using the hosted database for previews until production holds real data, and treat everything in it as test data.
+
 ### Decided without asking
 
 These points were settled without a question. Say so if any should change.
@@ -2565,3 +2614,6 @@ These points were settled without a question. Say so if any should change.
 - Stage 3, lobby: a call that finds no live candidate writes the heartbeat under the caller's own row lock, without the experiment's lock; only a call that may match takes it (see "Matching").
 - Stage 3, screens: the game screen is a phase of `/join/:experimentId`, as in the reference, with no URL of its own; a refresh returns to it through the session. A token the server refuses is deleted, and its message shows above the identifier form. The forget button shows on a resumed session and on the final screens, not right after a join. The masked identifier shows the first character and '…' for up to 5 characters, otherwise the first two, '…' and the last two.
 - Stage 3, release: `POST /api/admin/experiments/:id/participants/release` names the participant by identifier, normalised as at join, and deletes the row. It answers 404 `participant_not_found` for an unknown identifier and 409 `release_refused` for anyone but an entering participant with no quiz attempt (Q23). The client method is `admin.releaseParticipant(id, identifier)`.
+- Stage 4, play routes: every action names its interaction (`interactionId`), and a click from an earlier interaction gets 409 `ended` (see "gameAction"). A refused click shows the state its reply carries, with no error text. The random source is injected into every handler (`HandlerDeps.rng`), so the state route's sweep, the action's first-mover draw and the payment draw all take it; the routes use `node:crypto`.
+- Stage 4, game screen: the payoff table always shows on the game screen, from the player's point of view with the current pair highlighted (spec section 8); `games.show_table` only adds the table to the instructions page (spec section 3), as the game editor's label for it says. Stage 1's engine had left the table out of the view when `show_table` was off. The waiting screen shows no countdown while the other player's decision has not been shown to them (Q40).
+- Stage 4, the cron: daily at 03:00 UTC.
