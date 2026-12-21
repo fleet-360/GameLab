@@ -68,10 +68,14 @@ export function sign(key: Buffer, data: string): string {
   return hmac(key, data).toString('base64url');
 }
 
-/** Compares two signatures in constant time. */
+/**
+ * Compares a submitted signature with the expected one in constant time, as text: only the exact
+ * encoding the server issued matches. Decoding first would also accept other spellings of the last
+ * base64url character, whose low bits are padding.
+ */
 export function sameSignature(actual: string, expected: string): boolean {
-  const a = Buffer.from(actual, 'base64url');
-  const b = Buffer.from(expected, 'base64url');
+  const a = Buffer.from(actual, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
   return a.length === b.length && timingSafeEqual(a, b);
 }
 

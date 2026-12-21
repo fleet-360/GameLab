@@ -295,8 +295,12 @@ describe('the participant token (Q7)', () => {
     const token = p.token ?? '';
     const id = (await participantRow(x.id, 'owner')).id;
     const other = await fixture();
+    // The last character's lowest bit is padding: decoded, this is the same signature, spelled otherwise.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const respelled = alphabet[alphabet.indexOf(token.slice(-1)) ^ 1] ?? '';
     const forged = [
-      `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`,
+      `${token.slice(0, -1)}${token.endsWith('A') ? 'E' : 'A'}`,
+      `${token.slice(0, -1)}${respelled}`,
       participantToken({ id, experimentId: x.id }, new Date(), randomParticipantEnv()),
       participantToken({ id, experimentId: other.id }, new Date(), env),
       token.replace('v1.', 'v2.'),
