@@ -25,18 +25,19 @@ We are migrating off Base44, whose per-minute rate limits cannot hold a class of
 
 ```bash
 pnpm install          # dependencies
-pnpm dev              # local API on 127.0.0.1:3001, on $DATABASE_URL or else PGlite in .pglite/
+pnpm dev              # the API on 127.0.0.1:3001 and the frontend on 127.0.0.1:5173 (Vite proxies /api), on $DATABASE_URL or else PGlite in .pglite/
 pnpm lint             # ESLint
 pnpm typecheck        # tsc --noEmit over api/, server/, src/, scripts/, tests/, e2e/
 pnpm test             # Vitest: engine, migrations, schema and handlers against PGlite
 pnpm test:coverage    # pnpm test with coverage; fails if src/engine falls to 95% line coverage or below (CI)
 pnpm test:postgres    # the schema and engine-schema tests on the Postgres server at $TEST_POSTGRES_URL (CI: postgres:18-alpine)
-pnpm test:e2e         # Playwright, against pnpm dev on an in-memory PGlite
+pnpm test:e2e         # Playwright: the admin screens in Chromium and the API over HTTP, against the dev servers on an in-memory PGlite
 pnpm db:migrate       # apply db/migrations to $DATABASE_URL (from the environment or .env)
-pnpm build            # production build of the frontend
+pnpm db:seed          # add the three example games (left alone if there), to $DATABASE_URL or else the local PGlite; stop pnpm dev first on PGlite
+pnpm build            # production build of the frontend into dist/
 ```
 
-Until the frontend is copied in, `pnpm dev` serves only `/api/*`, `pnpm build` does not exist yet, and the end-to-end suite is an API smoke test. On Windows, a checkout in a very deep folder can exceed the path limit when `tsx` starts esbuild: clone into a short path.
+The admin routes need `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` in `.env` (see `.env.example`). The end-to-end suite needs Chromium once: `pnpm exec playwright install chromium`. On Windows, a checkout in a very deep folder can exceed the path limit when `tsx` starts esbuild: clone into a short path.
 
 ## Folder layout
 
@@ -50,16 +51,17 @@ server/              server-only code, imported by api/ and never by src/
   env.ts             reads and checks environment variables; fails closed
   errors.ts          error codes and their Hebrew texts
   migrate.ts         migration runner, shared by scripts/ and tests/
-public/              static files Vercel serves (robots.txt until the frontend lands)
+  seed.ts            the example games of pnpm db:seed
+public/              static files Vite copies into dist/ (favicon, robots.txt)
 src/                 React + Vite frontend (screens ported from the reference)
   engine/            game rules: pure TypeScript functions, no I/O
   lib/api.ts         typed API client
 db/migrations/       NNNN_name.sql, applied in order, never edited once merged
-scripts/             command-line entry points (migrate, dev-api; seed later)
+scripts/             command-line entry points (dev, dev-api, migrate, seed)
 tests/               Vitest
 e2e/                 Playwright
 docs/port-map.md     Base44 -> new app map, and reference contradictions
-docs/decisions.md    answers to Q1-Q24, marked where they affect a game rule or export column
+docs/decisions.md    answers to Q1-Q32, marked where they affect a game rule or export column
 docs/private/        gitignored client material
 reference/base44/    Base44 export, read-only
 .github/workflows/   CI: lint, typecheck, test:coverage and test:e2e; the schema tests on Postgres 18
@@ -106,7 +108,7 @@ Conventions that follow from these:
 15. Admin: one shared password (ADMIN_PASSWORD), checked on the server for every admin route, with a signed httpOnly session cookie.
 16. Per-experiment cap on concurrent participants (default 60). When full, the join page shows "הניסוי מלא כרגע, נסו שוב בעוד כמה דקות".
 
-Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q24, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
+Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q32, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
 
 ## Export columns (UTF-8 with BOM; keep these names)
 
@@ -130,7 +132,7 @@ Tables: `games`, `comprehension_questions`, `experiments`, `participation_window
 ## Deployment notes
 
 - The Vercel project's Root Directory is the repo root, not `reference/base44` (which Vercel suggests on import).
-- Until the frontend is copied in, `vercel.json` sets `"framework": null` and `"outputDirectory": "public"`: the vite devDependency would make Vercel pick the Vite preset, whose build fails without `index.html`, and without `public/` the Other preset would serve the repo root. Switch them to `"vite"` and `"dist"` with the frontend; Vite copies `public/robots.txt` into `dist`.
+- `vercel.json` builds the frontend with the Vite preset into `dist`, sends `/api/admin/*` to `api/admin.ts`, and sends every other non-API path to `index.html`, so deep links load. Stage 3 adds the same rewrite for `/api/participant/*`. A function reached through a rewrite should still see the original path in `request.url`; check this on the first preview deployment. `tests/deploy.test.ts` checks the rewrites against `server/routes.ts`.
 - `maxDuration` is 30 s, well above the database budget (5 s to connect, `statement_timeout` 10 s, `lock_timeout` 5 s), so a slow request ends in a database error and a JSON answer rather than Vercel's timeout. Keep that margin when changing either.
 - `.vercelignore` keeps secrets, data, docs, tests and the reference out of every upload. Entries for root folders start with `/`, because an unanchored `db/` would also drop `server/db/`; `tests/deploy.test.ts` checks the file against the repo.
 - The team is on Vercel Hobby: cron jobs may run at most once a day, so correctness must never depend on `/api/sweep`, and a deployment may hold at most 12 functions.

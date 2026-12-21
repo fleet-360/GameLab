@@ -16,6 +16,8 @@ import {
 import { createTestDb, type TestDb } from './helpers/db.js';
 
 const TABLES = [
+  'admin_login_failures',
+  'admin_sessions',
   'comprehension_attempts',
   'comprehension_questions',
   'events',
@@ -58,6 +60,7 @@ describe('migrate on an empty database', () => {
       '0002_experiments',
       '0003_participants',
       '0004_interactions',
+      '0005_admin_auth',
     ]);
     const result = await migrate(db, migrations);
     expect(result).toEqual({ applied: migrations.map((m) => m.name), alreadyApplied: 0 });

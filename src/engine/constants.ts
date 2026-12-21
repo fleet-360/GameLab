@@ -19,6 +19,10 @@ export const TEST_DRAW_SHARE = 0.8;
 export const MIN_DECISION_SECONDS = 5;
 export const MAX_DECISION_SECONDS = 3600;
 
+/** Learning interactions per participant, before the one test interaction (db/migrations/0002_experiments.sql). */
+export const MIN_LEARNING_INTERACTIONS = 1;
+export const MAX_LEARNING_INTERACTIONS = 5;
+
 /** Actions per player, as in games.actions1 and actions2. */
 export const MIN_ACTIONS = 2;
 export const MAX_ACTIONS = 4;

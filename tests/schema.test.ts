@@ -100,13 +100,14 @@ describe('schema', () => {
   });
 
   describe('1. Migrations', () => {
-    it('schema_migrations has 0001_games ... 0004_interactions', async () => {
+    it('schema_migrations has 0001_games ... 0005_admin_auth', async () => {
       const { rows } = await db.query<{ name: string }>('select name from schema_migrations order by name');
       expect(rows.map((row) => row.name)).toEqual([
         '0001_games',
         '0002_experiments',
         '0003_participants',
         '0004_interactions',
+        '0005_admin_auth',
       ]);
     });
   });
@@ -1031,5 +1032,50 @@ describe('schema fixes', () => {
       const sql = `update interactions set status = 'incomplete', phase = 'cancelled', ended_at = now(), end_reason = 'no_heartbeat' where id = $1`;
       await expectOk(db.query(sql, [interaction.id]));
     });
+  });
+});
+
+describe('admin sessions and failed logins (rule 15, Q22)', () => {
+  let t: SchemaTestDb;
+  let db: ClosableDb;
+  const hash = 'ab'.repeat(32);
+
+  beforeAll(async () => {
+    t = await createSchemaTestDb();
+    db = t.db;
+  });
+
+  afterAll(async () => {
+    await t.close();
+  });
+
+  it('a session expires after it starts', async () => {
+    await expectOk(db.query(`insert into admin_sessions (expires_at) values (now() + interval '12 hours')`));
+    await expectError(db.query(`insert into admin_sessions (created_at, expires_at) values (now(), now())`), '23514');
+    await expectError(
+      db.query(`insert into admin_sessions (created_at, expires_at) values (now(), now() - interval '1 second')`),
+      '23514',
+    );
+  });
+
+  it('a session is revoked no earlier than it started', async () => {
+    const session = await one<IdRow>(
+      db,
+      `insert into admin_sessions (expires_at) values (now() + interval '12 hours') returning id`,
+    );
+    await expectError(
+      db.query(`update admin_sessions set revoked_at = created_at - interval '1 second' where id = $1`, [session.id]),
+      '23514',
+    );
+    await expectOk(db.query(`update admin_sessions set revoked_at = created_at where id = $1`, [session.id]));
+  });
+
+  it('a failed login stores a kind and a 64-digit lowercase hex HMAC, never an address', async () => {
+    await expectOk(db.query(`insert into admin_login_failures (kind, key_hash) values ('address', $1)`, [hash]));
+    await expectOk(db.query(`insert into admin_login_failures (kind, key_hash) values ('device', $1)`, [hash]));
+    await expectError(db.query(`insert into admin_login_failures (kind, key_hash) values ('ip', $1)`, [hash]), '23514');
+    for (const bad of ['203.0.113.7', hash.toUpperCase(), hash.slice(1), `${hash}0`]) {
+      await expectError(db.query(`insert into admin_login_failures (kind, key_hash) values ('address', $1)`, [bad]), '23514');
+    }
   });
 });

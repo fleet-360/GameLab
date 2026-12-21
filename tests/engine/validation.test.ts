@@ -1,6 +1,6 @@
 // Game validation with field-level errors, for a draft (save) and for approval (submit, with Q10).
 import { describe, expect, it } from 'vitest';
-import { validateGame, VALIDATION_TEXT, type FieldError } from '../../src/engine/index.js';
+import { validateConversion, validateGame, VALIDATION_TEXT, type FieldError } from '../../src/engine/index.js';
 
 function game(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -257,5 +257,24 @@ describe('field errors', () => {
       ['payoffs.1.1', 'missing'],
       ['conversion', 'out_of_range'],
     ]);
+  });
+});
+
+describe('validateConversion: the conversion rate of an experiment, with the game bounds (Q28)', () => {
+  it('returns the trimmed text of a valid rate', () => {
+    expect(validateConversion(' 0.25 ')).toEqual({ ok: true, conversion: '0.25' });
+    expect(validateConversion(2)).toEqual({ ok: true, conversion: '2' });
+  });
+
+  it.each([
+    ['abc', 'not_a_number'],
+    [0.0001, 'out_of_range'],
+    ['100.1', 'out_of_range'],
+    ['0.1234567', 'too_precise'],
+  ])('refuses %s (%s), on the field it is given', (value, code) => {
+    expect(validateConversion(value, 'rate')).toEqual({
+      ok: false,
+      error: { field: 'rate', code, message: expect.any(String) as string },
+    });
   });
 });

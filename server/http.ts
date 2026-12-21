@@ -1,8 +1,10 @@
 /**
  * The request pipeline behind every api/ file (and the local dev server): match the route, check
- * the variables it needs, parse the body, open the Db, run the handler, write JSON, and end the
- * Db before returning (CLAUDE.md). Uses only Web-standard Request and Response.
+ * the variables it needs, check the session of an admin route, parse the body, open the Db (an
+ * admin route opened it for the session), run the handler, write JSON, and end the Db before
+ * returning (CLAUDE.md). Uses only Web-standard Request and Response.
  */
+import { readAdminSession, type AdminSession } from './auth.js';
 import type { ClosableDb } from './db/index.js';
 import { MisconfiguredError, readEnv, type EnvSource } from './env.js';
 import { errorBody, errorForLog, type ErrorCode } from './errors.js';
@@ -107,9 +109,16 @@ export async function handleApiRequest(request: Request, options: ApiOptions): P
   let db: ClosableDb | undefined;
   try {
     const env = readEnv(options.env, route.env);
+    // The session comes before the body: without one, an admin route answers 401 whatever it sent.
+    let session: AdminSession | null = null;
+    if (route.auth === 'admin') {
+      db = options.openDb(options.env);
+      session = await readAdminSession(request.headers, db, env);
+      if (!session) return errorResponse(401, 'unauthorized');
+    }
     const body = await readBody(request);
-    db = options.openDb(options.env);
-    const result = await route.run({ params, query: url.searchParams, body, headers: request.headers }, db, env);
+    db ??= options.openDb(options.env);
+    const result = await route.run({ params, query: url.searchParams, body, headers: request.headers }, db, env, session);
     return jsonResponse(result.status, result.body, result.headers);
   } catch (error) {
     if (error instanceof RequestError) return errorResponse(error.status, error.code);

@@ -42,7 +42,13 @@ jobs:
       # pnpm test with coverage: fails if src/engine falls to 95% line coverage or below.
       - run: pnpm test:coverage
 
-      # API smoke test over HTTP against a local PGlite; needs no browser.
+      # The production build of the frontend, as Vercel runs it.
+      - run: pnpm build
+
+      # Chromium for Playwright, at the version the lockfile pins, with its system libraries.
+      - run: pnpm exec playwright install --with-deps chromium
+
+      # The API and Vite on a fresh in-memory PGlite: the admin screens in Chromium, and the API over HTTP.
       - run: pnpm test:e2e
 
   postgres:

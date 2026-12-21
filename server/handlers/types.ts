@@ -1,3 +1,4 @@
+import type { AdminEnvName, AdminSession } from '../auth.js';
 import type { Db } from '../db/index.js';
 import type { EnvName } from '../env.js';
 
@@ -30,3 +31,13 @@ export type Handler<N extends EnvName = never> = (
   input: RequestInput,
   deps: HandlerDeps<N>,
 ) => Promise<HandlerResult>;
+
+/**
+ * An admin route's handler. The pipeline has already checked the session cookie and its row
+ * (server/auth.ts) before reading the body, and passes the session on.
+ */
+export interface AdminDeps extends HandlerDeps<AdminEnvName> {
+  readonly session: AdminSession;
+}
+
+export type AdminHandler = (input: RequestInput, deps: AdminDeps) => Promise<HandlerResult>;

@@ -1,6 +1,6 @@
 # Port map: Base44 to GameLab
 
-This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers. At the start of stage 1, Q19 was revised and Q4 extended. Porting the engine in stage 1 raised Q25-Q32, which are still open; the engine follows each proposal.
+This document maps every part of the Base44 app in `reference/base44` (entities, functions, shared logic, screens, packages and configuration) to what replaces it in the new app. It also lists every place where the reference contradicts the game rules in `CLAUDE.md`. The rules win; each difference is recorded here. The questions they raised are in [Open questions](#open-questions): all 24 were settled at the end of stage 0, each as proposed, and `docs/decisions.md` records the answers. At the start of stage 1, Q19 was revised and Q4 extended. Porting the engine in stage 1 raised Q25-Q32, settled at the start of stage 2.
 
 It was written in stage 0 and brought up to date in stage 1. Stage 0 also built the schema in `db/migrations` and its runner (`server/migrate.ts`), the database layer (`server/db`), the request pipeline (`server/http.ts`, `server/routes.ts`) and `/api/health`. Stage 1 ported the game engine to `src/engine` (see [The engine](#the-engine)). The other routes and the frontend port do not exist yet, so their route, handler and file names below are the plan for stages 2 to 6.
 
@@ -466,7 +466,7 @@ The reference builder is buildSummaryCsv (`base44/shared/gameLogic.ts:91-125`), 
 | final_payoff2 | `interactions.final_payoff2` | `it.final_payoff2`, 0 if missing (`base44/shared/gameLogic.ts:119`) | as final_payoff1 |
 | change_count | `interactions.change_count` | `it.change_count`, 0 if missing (`base44/shared/gameLogic.ts:120`) | none |
 | started_at | `interactions.started_at` | `it.started_at`, empty if missing (`base44/shared/gameLogic.ts:120`) | database clock |
-| ended_at | `interactions.ended_at` | `it.ended_at`, empty if missing (`base44/shared/gameLogic.ts:120`) | set exactly when the interaction is no longer in progress (`interactions_ended_at`). For an ending applied lazily the reference stored the detection time (`base44/shared/roundLogic.ts:241`, `:267`, `:427`). The port stores the moment the ending condition was met. For a completed interaction, that is the time of its last keep or choice, or the turn deadline when a timeout ends it (T11). For an incomplete one, it is the second deadline that passed (`missed_both_chances`), 45 s after the unseen decision opened (`turn_not_seen`), or 40 s after the later of its seen stamp and the player's last heartbeat (`no_heartbeat`). That is the `occurred_at` of the event that ended it; the other player's events can carry a later one (Q20, Q27). `events.recorded_at` keeps the detection time |
+| ended_at | `interactions.ended_at` | `it.ended_at`, empty if missing (`base44/shared/gameLogic.ts:120`) | set exactly when the interaction is no longer in progress (`interactions_ended_at`). For an ending applied lazily the reference stored the detection time (`base44/shared/roundLogic.ts:241`, `:267`, `:427`). The port stores the moment the ending condition was met. For a completed interaction, that is the time of its last keep or choice, or the turn deadline when a timeout ends it (T11). For an incomplete one, it is the second deadline that passed (`missed_both_chances`), 45 s after the unseen decision opened (`turn_not_seen`), or 40 s after the later of its seen stamp and the player's last heartbeat (`no_heartbeat`; for a second chance not yet shown, 40 s after the last heartbeat, Q27). That is the `occurred_at` of the event that ended it; the other player's events can carry a later one (Q20, Q27). `events.recorded_at` keeps the detection time |
 | end_reason | `interactions.end_reason` | derived from the last disconnect or timeout_excluded event (`base44/shared/gameLogic.ts:82-89`, `:121`) | stored, not derived; only no_heartbeat, turn_not_seen or missed_both_chances |
 | participant1_interaction_number | `interactions.participant1_interaction_number` | none | new: participant 1's own number (rule 8) |
 | participant1_is_test | `interactions.participant1_is_test` | none | new: participant 1's own test flag |
@@ -564,7 +564,7 @@ This section maps the Base44 server code to the port. That code is the 13 functi
 - CSV columns and format: "## CSV export"
 - screens, polling and client texts: "## Frontend: routes, screens and packages"
 - behaviour that changes because the reference contradicts the rules: "## Where the reference contradicts the rules"
-- Q1 to Q24: "## Open questions"
+- Q1 onward: "## Open questions"
 
 Reference citations are relative to `reference/base44`. Port paths are relative to the repo root. Handler, engine and server file names that `CLAUDE.md` does not fix are proposals.
 
@@ -746,11 +746,11 @@ Port:
 - Auth: the cookie; a failure gets 401.
 - No snapshot: the experiment points at an approved game (a database trigger enforces this). The client sends neither `game_title` nor `game_snapshot`.
 - Validation on the server (a failure gets 400):
-  - 1-3 windows; each closes after it opens; no overlap; session end not before join close (default: join close + 60 min, Q9)
+  - 1-3 windows; each closes after it opens; no overlap from join opening to session end (Q33); session end not before join close (default: join close + 60 min, Q9)
   - `decision_seconds` 5-3600
   - `learning_interactions` 1-5
   - `conversion` from 0.001 to 100 shekels per point, with at most 6 decimals (Q28)
-  - `participant_cap` at least 2
+  - `participant_cap` from 2 to 1000 (Q34)
   - a non-blank identifier label
 - Atomicity: the experiment and its window rows are written in one transaction.
 - Windows are matched by id. Before anyone has joined, a save may replace them freely, and they are numbered 0-2 by `join_opens_at`. After the first join, a window that has participants keeps its `window_index` and cannot be removed (409), though its times stay editable (Q6). A new window takes the lowest free index. The form sends each window's id with its times. Today it sorts the windows and sends them without ids (`src/components/lab/ExperimentForm.jsx:18`, `src/components/lab/ExperimentForm.jsx:21`).
@@ -1216,7 +1216,7 @@ Every place where the engine behaves differently from `base44/shared`, from the 
 |---|---|---|
 | An unseen initial decision has a deadline counted from `started_at` (`base44/shared/roundLogic.ts:45-49`, `:391-394`) | No deadline until a response shows it; a player who has not received it 45 s after it opened is dropped as `turn_not_seen` | Rule 3, Q1, Q12 |
 | A second chance starts when someone notices the expiry (`base44/shared/roundLogic.ts:406`) | It opens at the missed deadline, and its clock starts when a response shows it | Rules 3 and 6 |
-| Staleness is checked only after a deadline: 45 s in the initial phase, 40 s in turns (`base44/shared/roundLogic.ts:397`, `:458-462`) | 40 s without a heartbeat while a seen decision is pending, in both phases, deadline or not | Rule 7, Q2 |
+| Staleness is checked only after a deadline: 45 s in the initial phase, 40 s in turns (`base44/shared/roundLogic.ts:397`, `:458-462`) | 40 s without a heartbeat while a seen decision is pending, in both phases, deadline or not, and while a second chance has not been shown yet | Rule 7, Q2, Q27 |
 | One transition per call (`base44/shared/roundLogic.ts:369-480`) | Every limit passed by `now`, earliest first | "Time and version" |
 | Timeout events already carry the deadline (`base44/shared/roundLogic.ts:411`, `:438`, `:468`), but `disconnect`, the `phase` or `end` event after a turn timeout, the start of the next turn or of a second chance, and `ended_at` carry the time of detection (`base44/shared/roundLogic.ts:247`, `:321`, `:270`, `:318`, `:406`, `:241`, `:267`, `:427`) | All of them carry the moment the limit passed; `recorded_at` keeps the time of detection | Decided without asking |
 | Two silent players: role 1 is dropped and the other returned (`base44/shared/roundLogic.ts:397-398`) | The other player's limits that passed by `now` apply as they would have in play, each with its own event and outcome; `end_reason` comes from the limit that ended the interaction | Q20, Q27 |
@@ -1289,7 +1289,7 @@ Terms used below:
 | T10 | `turn` | Holder changes | `turn`, other player opened | `change`, `phase` | 1 |
 | T11 | `turn` | Holder's deadline passes | As T8 or T9 | `timeout`, then `phase` or `end` | 5 |
 | T12 | `initial`, `turn` | A pending decision still unseen 45 s after it opened | `cancelled`, `turn_not_seen` | `disconnect`, then the other player's passed limits (see "Time and version") | 7, Q12, Q20, Q27 |
-| T13 | `initial`, `turn` | A seen pending decision, no heartbeat for 40 s | `cancelled`, `no_heartbeat` | `disconnect`, then the other player's passed limits (see "Time and version") | 7, Q2, Q20, Q27 |
+| T13 | `initial`, `turn` | A seen pending decision, or a second chance not yet shown, with no heartbeat for 40 s | `cancelled`, `no_heartbeat` | `disconnect`, then the other player's passed limits (see "Time and version") | 7, Q2, Q20, Q27 |
 
 Event details:
 - Decision events (`initial_choice`, `keep`, `change`, `timeout`, `timeout_second_chance`, `timeout_excluded`) carry the player, `seen_at` and `decision_ms`.
@@ -1308,10 +1308,10 @@ When an interaction ends, the same transaction updates both participants:
 - A player sent back to `waiting` has `participants.last_seen_at` cleared, as in the reference (`base44/shared/roundLogic.ts:252`, `base44/shared/roundLogic.ts:298`, `base44/shared/roundLogic.ts:447`). Matching skips them until their next lobby or session call, so nobody is matched while still on the result screen (Q21). The state route writes no heartbeat once the interaction has ended. In the transaction that ends it, the participant updates come after the caller's heartbeat, so the heartbeat ends up cleared whichever call ends the interaction. Rule 9's 5 minutes of silence then count from `ended_at`.
 
 Time and version:
-- The reducer finds the earliest due moment: a deadline, an unseen decision reaching 45 s, or a heartbeat reaching 40 s. It applies that transition and repeats until nothing is due at `now`. The reference applied only one transition per call (`base44/shared/roundLogic.ts:369-480`).
+- The reducer finds the earliest due moment: a deadline, an unseen decision reaching 45 s, or a heartbeat reaching 40 s. The 40 s heartbeat limit applies to a seen decision and to a second chance not yet shown, where it keeps counting from the first chance (Q27). An unseen first decision or turn has only the 45 s limit (rule 7, Q1). It applies that transition and repeats until nothing is due at `now`. The reference applied only one transition per call (`base44/shared/roundLogic.ts:369-480`).
 - Due transitions are applied before the caller's heartbeat is recorded, so a heartbeat that arrives late cannot undo a dropout that was already due.
 - A limit passes once `now` is later than it, so an action that arrives exactly at its deadline counts (Q25).
-- When a dropout and a timeout fall due at the same moment, the dropout applies first, as in the reference (`base44/shared/roundLogic.ts:367-368`); then role 1 before role 2 (Q26).
+- When a dropout and a timeout fall due at the same moment, the dropout applies first, as in the reference (`base44/shared/roundLogic.ts:367-368`); then role 1 before role 2 (Q26). When both limits of an unseen second chance fall together, the 40 s heartbeat limit applies first. Only the reducer itself can get there: it takes a heartbeat 5 s after the missed deadline from a call that showed nothing, and the state and action calls, the only ones that write `pN_last_seen_at`, always show the pending decision.
 - A clock-driven transition takes effect at its due moment:
   - `occurred_at` is that moment, and so is `ended_at` or the next decision's `pN_opened_at`;
   - `recorded_at` is `now`.
@@ -1321,13 +1321,13 @@ Time and version:
   - their earliest passed limit comes first;
   - a dropout limit drops them, with their own `disconnect` event and reason;
   - a second deadline excludes them, with `timeout_excluded`;
-  - a first deadline is recorded as `timeout_second_chance` and opens nothing. The second chance it would have opened is one no response ever showed, so if 45 s have also passed since that deadline, they are dropped as `turn_not_seen` (Q12). Otherwise they return to the pool. The limits of the decision that the deadline replaced no longer count, as in play.
+  - a first deadline is recorded as `timeout_second_chance` and opens nothing. The second chance it would have opened is one no response ever showed, so its limits apply too, as in play: the 40 s heartbeat limit, which keeps counting from their last heartbeat, and 45 s from that deadline. Once either has passed, they are dropped, as `no_heartbeat` or `turn_not_seen` (Q12, Q27). Otherwise they return to the pool.
 
   `ended_at` and `end_reason` come from the limit that ended the interaction, so the other player's events can carry a later `occurred_at`. See also rule 6 in "## Where the reference contradicts the rules".
 - `version` goes up on every transition and every seen stamp. Heartbeats never change it.
-- Edge case: a player who leaves right after seeing the initial decision.
-  - With `decision_seconds` under 40, T6 opens a second chance they never see, and T12 records `turn_not_seen` 45 s later.
-  - With 40 or more, T13 records `no_heartbeat` first.
+- Edge case: a player who leaves right after seeing the initial decision is dropped as `no_heartbeat` 40 s after their last call, whatever the decision time (Q27).
+  - With `decision_seconds` under 40, T6 first records `timeout_second_chance` and opens a second chance they never see; T13 then drops them.
+  - With 40 or more, T13 drops them before the deadline.
   - The reference records `no_heartbeat`, or `timeout_excluded` for short decision times, depending on the heartbeat's age when each deadline is noticed (`base44/shared/roundLogic.ts:397-398`, `base44/shared/roundLogic.ts:400-449`). See Q1 and Q12.
 
 ### Transactions and locking
@@ -1428,7 +1428,7 @@ The claim does not move `experiments.updated_at`: `experiments_set_updated_at` s
 #### What it applies
 
 - Step 1, due timeouts and dropouts (rules 5, 6, 7):
-  - One query finds the experiment's in-progress interactions that have a passed deadline, a decision unseen for 45 s, or a seen decision whose heartbeat is 40 s old.
+  - One query finds the experiment's in-progress interactions that have a passed deadline, a decision unseen for 45 s, or a seen decision or second chance whose heartbeat is 40 s old (`nextLimit` in `src/engine/interaction.ts` gives the moment).
   - Each one goes through `changeInteraction` in its own transaction and is checked again under its lock.
 - Step 2, waiting drops (rule 9), in one transaction:
   1. take the advisory lock, then lock the experiment's `waiting` rows in id order;
@@ -1964,7 +1964,7 @@ Stage 0 added the lint and type-check packages: `typescript` 6.0 (`typescript-es
 | `@electric-sql/pglite` | an in-process Postgres for the migration and handler tests | stage 0 |
 | `vitest` | engine, migration and handler tests; `vite` is its peer, and the frontend uses the same one | stage 0 |
 | `tsx` | runs `scripts/migrate.ts`, `scripts/dev-api.ts` and the seed script | stage 0 |
-| `@playwright/test` | end-to-end tests: the config and an API smoke test (`e2e/health.spec.ts`) in stage 0, the browser tests from stage 3 | stage 0 |
+| `@playwright/test` | end-to-end tests: the config and an API smoke test (`e2e/health.spec.ts`) in stage 0; the admin screens in Chromium and the admin API over HTTP from stage 2 | stage 0 |
 | `ignore` | `tests/deploy.test.ts` checks `.gitignore` and `.vercelignore` with the matcher the Vercel CLI uses | stage 0 |
 | `zod` | request validation in the handlers (proposal) | stage 2 |
 
@@ -1986,7 +1986,7 @@ Stage 0 added the lint and type-check packages: `typescript` 6.0 (`typescript-es
 | `README.md`, `AGENTS.base44-original.md`, `CLAUDE.base44-original.md` | Base44 workflow (`README.md:21-33`, including that plain `npm run dev` fails every `/api` call, `:32`) | not copied |
 | `base44/config.jsonc` | Base44 site build settings (`:3-8`); app name 'GameLab חוקרים משחקים' (`:2`) | not copied; the Vercel project settings replace it |
 | `base44/entities`, `functions`, `shared`, `workflows` | server side | see "## Data model" and "## Server: functions and shared logic"; `base44/actors` is dead code |
-| `vercel.json` (new) | none | stage 0 sets `maxDuration` (30 s, above the database timeouts) for `api/*.ts`, and `"framework": null` with `"outputDirectory": "public"` (only `robots.txt`), because the vite devDependency would make Vercel pick the Vite preset before there is an `index.html`. With the frontend, switch them to `"vite"` and `"dist"`. After the `/api/admin/:path*` and `/api/participant/:path*` rewrites (see "## Server: functions and shared logic"), add an SPA fallback such as `/((?!api/).*)` to `/index.html`, so deep links load |
+| `vercel.json` (new) | none | stage 0 set `maxDuration` (30 s, above the database timeouts) for `api/*.ts`, with `"framework": null` and `"outputDirectory": "public"` until there was an `index.html`. Stage 2 switched to `"vite"` and `"dist"` and added the `/api/admin/:path*` rewrite and the SPA fallback `/((?!api/).*)` to `/index.html`, so deep links load; stage 3 adds `/api/participant/:path*` |
 | `public/` (new) | absent | `robots.txt` (stage 0, `Disallow: /`), which Vite copies into `dist`, and a favicon |
 
 New frontend code is TypeScript (`src/lib/api.ts`). The ported screens stay `.jsx` until someone edits them.
@@ -2038,7 +2038,7 @@ What matches: the timeout itself. It writes a `timeout` event with `is_timeout`,
 
 ### Rule 6: Initial-choice timeouts
 
-- **A 45 s staleness check runs before the chances.** A due player whose game heartbeat is more than 45 s old is dropped as `no_heartbeat`, with no second chance (`base44/shared/roundLogic.ts:397-398`). A player who never opened the screen keeps the interaction start as their heartbeat (`base44/shared/matchmaking.ts:111-112`). So that player is excluded, as the rule says, only if the decision time is 22 s or less and both expiries are noticed within 45 s of the start. Otherwise they are dropped: at the first expiry if it is noticed more than 45 s after the start, and at the second expiry if not. Port: follows Q1, Q2 and Q12. Under their proposals, the outcome depends on what the player received and on their own heartbeat, not on the decision time.
+- **A 45 s staleness check runs before the chances.** A due player whose game heartbeat is more than 45 s old is dropped as `no_heartbeat`, with no second chance (`base44/shared/roundLogic.ts:397-398`). A player who never opened the screen keeps the interaction start as their heartbeat (`base44/shared/matchmaking.ts:111-112`). So that player is excluded, as the rule says, only if the decision time is 22 s or less and both expiries are noticed within 45 s of the start. Otherwise they are dropped: at the first expiry if it is noticed more than 45 s after the start, and at the second expiry if not. Port: follows Q1, Q2, Q12 and Q27. Under these decisions, the outcome depends on what the player received and on their own heartbeat, not on the decision time.
 - **One expiry can go unrecorded.** Sometimes one call finds two expiries at once: one player's second window and the other player's first. Then only the exclusion branch runs (`base44/shared/roundLogic.ts:400`, `base44/shared/roundLogic.ts:419-449`). The second player gets no `timeout_second_chance` event and goes back to the pool. Port: the transaction that ends the interaction also applies the other player's passed limits, so the second player's expiry gets its `timeout_second_chance` event (see "Time and version" in "Interaction state machine").
 - **Exclusion writes are best-effort.** The participant updates swallow errors (`base44/shared/roundLogic.ts:443-448`). If the `excluded` write fails, the participant stays `playing`, and `lobbyJoin` returns them to the pool after 30 s (`base44/functions/lobbyJoin/entry.ts:94-110`). An excluded player can then play again. Port: the participant updates commit together with the interaction's end.
 - **The end reason is not stored.** The interaction has no `end_reason`. The export rebuilds `missed_both_chances` from the last `timeout_excluded` event (`base44/shared/gameLogic.ts:82-89`), so a lost event leaves it blank. `excluded_reason` holds the Hebrew sentence 'לא נענו ההחלטות בזמן הנדרש' instead of a code (`base44/shared/roundLogic.ts:444`). Port: `interactions.end_reason` and `participants.excluded_reason` both hold `missed_both_chances` (see [Data model](#data-model)). The Hebrew sentence becomes the message shown for that code.
@@ -2151,7 +2151,7 @@ These break no numbered rule.
 
 ## Open questions
 
-Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1. They are still open: the engine follows each proposal, and each moves to `docs/decisions.md` once settled.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Questions from stage 2 on start at Q33; Q33-Q36 came up in stage 2. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2179,14 +2179,18 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q22 | Limit failed admin logins? | 15 | Yes, 10 per address per 15 min |
 | Q23 | Researcher can release an identifier before the quiz? | 12 | Yes |
 | Q24 | Character rule for identifiers? | 12 | Yes, as proposed |
-| Q25 | Limits pass once exceeded, as in the reference? | 3, 5, 6, 7, 8 | Open; proposal: yes |
-| Q26 | At the same moment, a dropout first, then role 1? | 5, 6, 7 | Open; proposal: yes |
-| Q27 | Count the other player's limits passed by the time the ending is applied? | 6, 7 | Open; proposal: yes |
-| Q28 | Payoffs within ±100,000 with 2 decimals; conversion up to 100 with 6? | 11 | Open; proposal: yes |
-| Q29 | Count negative payoffs as 0 in the maximum payouts? | 11 | Open; proposal: yes |
-| Q30 | Pair the last partner again when nobody else is live? | 8 | Open; proposal: yes |
-| Q31 | Round amounts exactly, half away from zero? | 11 | Open; proposal: yes |
-| Q32 | The reference's two draws, learning interactions by own number? | 11 | Open; proposal: yes |
+| Q25 | Limits pass once exceeded, as in the reference? | 3, 5, 6, 7, 8 | Yes |
+| Q26 | At the same moment, a dropout first, then role 1? | 5, 6, 7 | Yes |
+| Q27 | Count the other player's limits passed by the time the ending is applied? | 6, 7 | Yes, with the 40 s silence limit kept for a second chance not yet shown |
+| Q28 | Payoffs within ±100,000 with 2 decimals; conversion up to 100 with 6? | 11 | Yes |
+| Q29 | Count negative payoffs as 0 in the maximum payouts? | 11 | Yes |
+| Q30 | Pair the last partner again when nobody else is live? | 8 | Yes |
+| Q31 | Round amounts exactly, half away from zero? | 11 | Yes |
+| Q32 | The reference's two draws, learning interactions by own number? | 11 | Yes |
+| Q33 | Windows may not overlap from join opening to session end, not only in their join periods? | 9 | Open; the code follows the proposal (yes) |
+| Q34 | Participant cap from 2 to 1000? | 16 | Open; the code follows the proposal (yes) |
+| Q35 | The seed inserts the example games approved? | none | Open; the code follows the proposal (yes) |
+| Q36 | Serve the Heebo font from the app, not from Google Fonts? | none | Open; proposal yes, before participants use the app (stage 3); not done yet |
 
 ### Q1: Initial decision never received
 
@@ -2409,16 +2413,17 @@ Which limit applies first when two fall on the same millisecond?
 When one player's limit ends the interaction, which of the other player's passed limits count?
 - Reference: one transition per call, so most of them are never recorded (`base44/shared/roundLogic.ts:369-480`, and rule 6 in "## Where the reference contradicts the rules").
 - Rules: 6 and 7, with Q20.
-- Proposal: as "Time and version" in "Interaction state machine" says, the other player's limits that have passed by `now`, the moment the ending is applied, apply as they would have in play, including ones that passed after the moment the interaction ended.
+- Proposal at stage 1: the other player's limits that have passed by `now`, the moment the ending is applied, apply as they would have in play, including ones that passed after the moment the interaction ended.
   - Their earliest passed limit comes first: a dropout limit drops them and a second deadline excludes them.
-  - A first deadline is recorded as `timeout_second_chance` and opens nothing. The second chance it would have opened was never shown, so once 45 s have passed since that deadline they are dropped as `turn_not_seen` (Q12). Before that, they return to the pool.
+  - A first deadline is recorded as `timeout_second_chance` and opens nothing. The second chance it would have opened was never shown, so once 45 s had passed since that deadline they were dropped as `turn_not_seen` (Q12). Before that, they returned to the pool.
   - Such an event's `occurred_at` can be later than `interactions.ended_at`.
 
   So the outcome depends on when the ending is applied; a player who is still polling applies it within seconds, before their own limits pass.
-- This is how the engine reads Q20's "silent": a player whose own limit has passed, as play would have applied it. A first deadline that comes before the 40 s silence limit replaces that limit with the second chance's 45 s. With a 60 s decision time, a player who last polled at 30 s counts as silent from 105 s, not from 70 s. When this question is settled, the Q20 row in `docs/decisions.md` gets a pointer to it.
+- Under that proposal, a first deadline that came before the 40 s silence limit replaced that limit with the second chance's 45 s, in play as well as after an ending. With a 60 s decision time, a player who last polled at 30 s counted as silent from 105 s, not from 70 s.
 - If no, either:
   - apply none of the other player's limits. Counting only those that passed by `ended_at` comes to the same thing: the ending is always the earliest limit, so none of theirs has passed by then. The other player then always returns to the pool, which reverses Q20; or
   - judge silence by the heartbeat alone: a player with no heartbeat for 40 s by `now` is dropped as `no_heartbeat`, even when their first deadline came first.
+- Settled at the start of stage 2: yes, with the second alternative for the second chance. The 40 s silence limit keeps counting when a missed first deadline opens a second chance. While that second chance has not been shown, the player's limits are 45 s from the missed deadline and 40 s after their last heartbeat, whichever passes first, and the step after an ending applies the same limits. Before, a player who left during the initial choice held their partner for 45 s after their first deadline: 75 s with 30 s decisions, 84 s with 39 s, and 105 s with 60 s and a last call at 30 s. Now the partner is released 40 s after the leaver's last call: at 40 s with a last call at 0 s, whatever the decision time, and at 70 s with a last call at 30 s. Turns are unchanged: a player who left while waiting still gets 45 s from when their turn opens (rule 7, Q1). Q20's "silent" now means a player whose own limit has passed under these limits; the Q20 row in `docs/decisions.md` points here.
 
 ### Q28: Ranges for payoffs and conversion rates
 
@@ -2460,6 +2465,38 @@ Rule 11 pays the test interaction 80% of the time and a random completed learnin
 - Proposal: the same two draws, from the injected random source, so a seeded source repeats the draw. A first value below 0.8 picks the test interaction. Otherwise a second value picks uniformly among the participant's completed learning interactions, ordered by their own interaction number. Only the participant's own side of each interaction counts (rule 8). The draw requires exactly one completed test interaction and at least one completed learning one; an experiment has 1 to 5 learning interactions.
 - If no: name the order or the draw.
 
+### Q33: Overlapping windows
+
+Must participation windows stay apart from one window's join opening to its session end, or only in their join periods?
+- Reference: the form checks only the join periods: a window may open as soon as the previous one closes for joining (`src/components/lab/ExperimentForm.jsx:20`). The server checks nothing.
+- Rule: 9, whose session end drops participants still waiting in their window.
+- Proposal: whole windows. A window may open only once the previous window's session has ended (`server/handlers/admin-experiments.ts`, `checkExperiment`), so participants of two windows never wait in one pool, and a window's session end never drops someone who has just joined the next one. The editor's defaults (15 minutes to join, session end 60 minutes later, a new window a day after the previous one) already keep windows this far apart.
+- If no: windows may follow each other once joining closes. Participants from both windows can then be matched with each other, and rule 9 still drops each by their own window's session end.
+
+### Q34: Upper bound of the participant cap
+
+What is the largest concurrent-participant cap an experiment may set?
+- Reference: no cap at all.
+- Rule: 16 sets the default (60) and the message, not a range.
+- Proposal: 2 to 1000. Below 2 nobody can be matched; the database already refuses it (`db/migrations/0002_experiments.sql`). An upper bound keeps a typo such as 6000 from switching the protection off; 1000 is well above a class of 20-60. The classroom load test (stage 6) may lower it.
+- If different: name the bound; only the server check and its message change.
+
+### Q35: Example games approved
+
+Should `pnpm db:seed` insert the three example games approved, or as drafts?
+- Reference: the export holds the code but not the rows, so how the examples were stored is unknown. The games list labels an example "ניתן לעריכה" (`src/components/lab/GamesTable.jsx:8`); in the reference every game stayed editable.
+- Rule: none.
+- Proposal: approved, and marked as examples. An experiment can open from one at once, and editing one means duplicating it, as for any approved game. The list shows "ניתן לעריכה" only on an example that is not approved. Their payoffs, instructions and questions were written for the port (`server/seed.ts`).
+- If no: they go in as drafts, and each must be submitted and approved before an experiment can use it.
+
+### Q36: The Heebo font
+
+Should the app serve its font itself?
+- Reference: `src/index.css:1` loads Heebo from `fonts.googleapis.com`, so every page view, participants' included, sends the visitor's address to Google. The port kept this line unchanged.
+- Rule: none.
+- Proposal: yes, before participants use the app (stage 3): install the font as a package (for example `@fontsource/heebo`, the same font files), import it in `src/main.jsx`, and drop the import line. The look stays the same, nothing leaves the app's own domain, and the screens also work on a classroom network that blocks Google.
+- If no: the line stays, and participants' browsers keep contacting Google Fonts.
+
 ### Decided without asking
 
 These points were settled without a question. Say so if any should change.
@@ -2480,3 +2517,8 @@ These points were settled without a question. Say so if any should change.
 - Admin sessions are rows in `admin_sessions`, so logout ends the session on the server too.
 - CSV details: CRLF after every row; `final_payoff1` and `final_payoff2` print empty for interactions that did not complete, and `payment_amount` prints empty until the draw (the reference printed 0 for both); `participant1_is_test` and `participant2_is_test` print `test` or `learning`, like `is_test`; file names stay `<experiment title>_<file>.csv`; a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe.
 - Stage 1: the engine choices in [Differences from the reference](#differences-from-the-reference) whose Why cites no rule, question, section or the schema: the event metadata keys (`chance`, `current_turn` and `phase`), `decision_ms` never below 0, the role draw placing the caller, skipping a candidate who has played every interaction, the order of the payoff-table rows, field-level validation errors, and 409 instead of 400 for a keep in the initial phase and instead of 200 for an action on an ended interaction.
+- Stage 2: when both limits of an unseen second chance fall on the same millisecond, the 40 s heartbeat limit applies first, so the reason is `no_heartbeat` (see "Time and version" in "Interaction state machine"). No route can produce that moment.
+- Stage 2, admin API: the session is checked before the body is read, so a caller without a session gets 401 whatever it sends, and its body is never parsed. Request bodies are strict: an unknown field gets 400 with code `unknown_field` on that field. A duplicated game is a draft titled "<title> (עותק)" and is not marked as an example. `DELETE /api/admin/games/:id` removes a game that is not approved; the screens offer no delete button, as in the reference.
+- Stage 2, experiment form: the first window opens tomorrow at 10:00 Israel time, and each added window a day after the previous one at the same time. Moving a window's join opening moves its join close to 15 minutes later and keeps the gap to its session end; moving the join close keeps that gap. A window with participants shows how many joined and cannot be deleted.
+- Stage 2, screens: the status page shows the windows and the join link, and its monitor and export answer "not built yet" until stage 5. The Base44 load panel (429 errors) is gone: the port has no platform rate limit to count. The participant screens call `api.participant`, which answers "not built yet" until stages 3-4, and the join page shows that message. The game editor, which carries the rich-text editor, loads on demand, so the join page never downloads it. React Router runs with its two v7 future flags.
+- Stage 2, tooling: `pnpm dev` runs the API and Vite together. `eslint-plugin-react` is not added, because its peer range stops at ESLint 9; `react-hooks/rules-of-hooks` and typescript-eslint's unused-variable rule cover the screens. The end-to-end suite inserts participants through `POST /__e2e/participant` on the local dev server, which exists only with `E2E_TEST_HOOKS=1` on an in-memory PGlite, outside `/api` and `server/routes.ts`.

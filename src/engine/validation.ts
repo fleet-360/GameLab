@@ -224,20 +224,34 @@ function isActionIndex(value: unknown): value is number {
  * Shekels per point (Q28): from MIN_CONVERSION, the reference's minimum, to MAX_CONVERSION, with at
  * most 6 decimals. A JSON number, or plain decimal text as a numeric column returns it.
  */
-function conversionText(value: unknown, fail: Fail): string {
+function conversionText(value: unknown, fail: Fail, field = 'conversion'): string {
   const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
   const number = typeof value === 'number' ? value : isPlainDecimal(text, Number.POSITIVE_INFINITY, true) ? Number(text) : Number.NaN;
   if (!Number.isFinite(number)) {
-    fail('conversion', 'not_a_number', VALIDATION_TEXT.conversion_not_a_number);
+    fail(field, 'not_a_number', VALIDATION_TEXT.conversion_not_a_number);
   } else if (number < MIN_CONVERSION) {
-    fail('conversion', 'out_of_range', VALIDATION_TEXT.conversion_too_low);
+    fail(field, 'out_of_range', VALIDATION_TEXT.conversion_too_low);
   } else if (number > MAX_CONVERSION) {
-    fail('conversion', 'out_of_range', VALIDATION_TEXT.conversion_too_high);
+    fail(field, 'out_of_range', VALIDATION_TEXT.conversion_too_high);
   } else if (!isPlainDecimal(text, CONVERSION_DECIMALS)) {
     // Also a number that carries float noise, such as 0.1 + 0.2.
-    fail('conversion', 'too_precise', VALIDATION_TEXT.conversion_too_precise);
+    fail(field, 'too_precise', VALIDATION_TEXT.conversion_too_precise);
   }
   return text;
+}
+
+/**
+ * An experiment's conversion rate, with a game's bounds (Q28): the trimmed text, or the problem,
+ * reported on the given field.
+ */
+export function validateConversion(
+  value: unknown,
+  field = 'conversion',
+): { ok: true; conversion: string } | { ok: false; error: FieldError } {
+  const errors: FieldError[] = [];
+  const conversion = conversionText(value, (f, code, message) => errors.push({ field: f, code, message }), field);
+  const [error] = errors;
+  return error ? { ok: false, error } : { ok: true, conversion };
 }
 
 /** Whether rich-text HTML has any visible text. */
