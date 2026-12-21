@@ -198,9 +198,18 @@ export interface ParticipantProgress {
   interaction: { id: string; number: number; isTest: boolean } | null;
   /**
    * Once done (rule 11): the amount, and the paid interaction by the participant's own number and
-   * test flag (rule 8), for the final screen.
+   * test flag (rule 8), for the final screen, with what the participant saw on its result screen:
+   * both final actions, their own points, and the experiment's shekels per point.
    */
-  payment: { amount: string; interactionNumber: number; isTest: boolean } | null;
+  payment: {
+    amount: string;
+    interactionNumber: number;
+    isTest: boolean;
+    myAction: string;
+    otherAction: string;
+    points: string;
+    conversion: string;
+  } | null;
 }
 
 /** GET /api/participant/session, and inside the join and quiz replies. */

@@ -118,6 +118,10 @@ interface ProgressRow {
   payment_amount: string | null;
   payment_number: number | null;
   payment_is_test: boolean | null;
+  payment_my_action: string | null;
+  payment_other_action: string | null;
+  payment_points: string | null;
+  conversion: string;
 }
 
 interface SessionRow extends ProgressRow {
@@ -144,13 +148,24 @@ const PROGRESS_COLUMNS = `
   CASE WHEN i.participant1_id = p.id THEN i.participant1_is_test ELSE i.participant2_is_test END AS interaction_is_test,
   CASE WHEN pi.participant1_id = p.id THEN pi.participant1_interaction_number ELSE pi.participant2_interaction_number END
     AS payment_number,
-  CASE WHEN pi.participant1_id = p.id THEN pi.participant1_is_test ELSE pi.participant2_is_test END AS payment_is_test`;
+  CASE WHEN pi.participant1_id = p.id THEN pi.participant1_is_test ELSE pi.participant2_is_test END AS payment_is_test,
+  (SELECT CASE WHEN pi.participant1_id = p.id THEN pg.actions1[pi.final_action1_index + 1] ELSE pg.actions2[pi.final_action2_index + 1] END
+     FROM games pg WHERE pg.id = x.game_id) AS payment_my_action,
+  (SELECT CASE WHEN pi.participant1_id = p.id THEN pg.actions2[pi.final_action2_index + 1] ELSE pg.actions1[pi.final_action1_index + 1] END
+     FROM games pg WHERE pg.id = x.game_id) AS payment_other_action,
+  CASE WHEN pi.participant1_id = p.id THEN pi.final_payoff1::text ELSE pi.final_payoff2::text END AS payment_points,
+  x.conversion::text AS conversion`;
 
 const PROGRESS_FROM = `
   FROM participants p
   JOIN experiments x ON x.id = p.experiment_id
   LEFT JOIN interactions i ON i.id = p.last_interaction_id AND p.status = 'playing'
   LEFT JOIN interactions pi ON pi.id = p.payment_interaction_id`;
+
+/** A numeric column's text without trailing zeros (PGlite gives "0.40" for numeric(10,2)), as the exports print it. */
+function plainNumber(text: string | null): string {
+  return text === null ? '' : String(Number(text));
+}
 
 function toProgress(row: ProgressRow): ParticipantProgress {
   return {
@@ -166,7 +181,15 @@ function toProgress(row: ProgressRow): ParticipantProgress {
         : { id: row.interaction_id, number: row.interaction_number ?? 0, isTest: row.interaction_is_test === true },
     payment:
       row.status === 'done' && row.payment_amount !== null
-        ? { amount: row.payment_amount, interactionNumber: row.payment_number ?? 0, isTest: row.payment_is_test === true }
+        ? {
+            amount: row.payment_amount,
+            interactionNumber: row.payment_number ?? 0,
+            isTest: row.payment_is_test === true,
+            myAction: row.payment_my_action ?? '',
+            otherAction: row.payment_other_action ?? '',
+            points: plainNumber(row.payment_points),
+            conversion: plainNumber(row.conversion),
+          }
         : null,
   };
 }
