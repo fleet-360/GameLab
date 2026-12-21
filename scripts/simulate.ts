@@ -98,7 +98,8 @@ for (const bots of sizes) {
     `${bots} bots: ${mine.length} runs, ${mine.length - bad} clean, ${bad} with problems · ` +
       `${sum((r) => r.interactions.completed)} completed and ${sum((r) => r.interactions.incomplete)} incomplete interactions · ` +
       `${sum((r) => r.events)} events · ${sum((r) => r.calls)} game calls replayed · ${sum((r) => r.sweeps)} sweep changes · ` +
-      `${sum((r) => r.ties)} same-millisecond transactions · ${Math.round(sum((r) => r.seconds) / Math.max(1, done.length))} s a run`,
+      `${sum((r) => r.ties)} same-millisecond transactions · ${sum((r) => r.researcher.downloads)} CSV files and ` +
+      `${sum((r) => r.researcher.monitors)} monitor calls checked · ${Math.round(sum((r) => r.seconds) / Math.max(1, done.length))} s a run`,
   );
   const behaviour: Record<string, number> = {};
   for (const r of done) for (const [what, count] of Object.entries(r.behaviour)) behaviour[what] = (behaviour[what] ?? 0) + count;
