@@ -2,8 +2,8 @@
  * The typed API client: the only way the browser talks to the server (CLAUDE.md). Same-origin
  * fetch to /api, never cached. Every failure is an ApiError whose message is the Hebrew text the
  * server sent (or a generic one), with the error code and, for invalid input, the failing fields;
- * a refused game action's error also carries the current state. The monitor and exports arrive in
- * stage 5: until then their functions throw a "not built yet" ApiError.
+ * a refused game action's error also carries the current state. The CSV exports are plain links
+ * (exportUrl): the browser downloads them with the admin cookie, page by page as they stream.
  */
 import type {
   ActionBody,
@@ -11,6 +11,7 @@ import type {
   ApiErrorBody,
   Experiment,
   ExperimentInput,
+  ExperimentMonitor,
   ExperimentStatus,
   FieldProblem,
   Game,
@@ -43,11 +44,10 @@ export class ApiError extends Error {
 
 const SERVER_ERROR = 'שגיאת שרת';
 const NO_CONNECTION = 'אין חיבור לשרת. בדקו את החיבור לאינטרנט ונסו שוב.';
-export const NOT_BUILT_YET = 'החלק הזה עדיין בבנייה ויהיה זמין בשלב הבא של המעבר.';
 
-function notBuiltYet(): never {
-  throw new ApiError(NOT_BUILT_YET, 0, 'not_built_yet');
-}
+/** The three export files (CLAUDE.md, "Export columns"). */
+export const EXPORT_FILES = ['participants.csv', 'interactions.csv', 'events.csv'] as const;
+export type ExportFile = (typeof EXPORT_FILES)[number];
 
 function isErrorBody(value: unknown): value is ApiErrorBody {
   return typeof value === 'object' && value !== null && typeof (value as { error?: unknown }).error === 'string';
@@ -123,9 +123,10 @@ export const api = {
     releaseParticipant: async (id: string, identifier: string) =>
       (await admin<ReleaseReply>('POST', experiment(id, '/participants/release'), { identifier })).released,
 
-    // Stage 5: the live monitor and the CSV exports.
-    experimentMonitor: (_id: string): Promise<never> => Promise.resolve().then(notBuiltYet),
-    exportUrl: (_id: string, _file: string): never => notBuiltYet(),
+    /** The live monitor; the server runs the lazy sweep first. */
+    experimentMonitor: (id: string) => admin<ExperimentMonitor>('GET', experiment(id, '/status')),
+    /** A same-origin link the browser downloads with the admin cookie; the server streams the file. */
+    exportUrl: (id: string, file: ExportFile) => `/api/admin${experiment(id, `/export/${file}`)}`,
   },
 
   // The join page, joining, the comprehension check and the lobby (stage 3), and live play
