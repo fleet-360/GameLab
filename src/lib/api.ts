@@ -1,0 +1,122 @@
+/**
+ * The typed API client: the only way the browser talks to the server (CLAUDE.md). Same-origin
+ * fetch to /api, never cached. Every failure is an ApiError whose message is the Hebrew text the
+ * server sent (or a generic one), with the error code and, for invalid input, the failing fields.
+ * The participant routes arrive in stages 3-4 and the monitor and exports in stage 5: until then
+ * their functions throw a "not built yet" ApiError.
+ */
+import type {
+  AdminSessionInfo,
+  ApiErrorBody,
+  Experiment,
+  ExperimentInput,
+  ExperimentStatus,
+  FieldProblem,
+  Game,
+  GameInput,
+} from './api-types';
+
+export type * from './api-types';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    /** The HTTP status; 0 when no answer arrived or the route is not built yet. */
+    readonly status: number,
+    readonly code: string,
+    readonly fields: readonly FieldProblem[] = [],
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+const SERVER_ERROR = 'שגיאת שרת';
+const NO_CONNECTION = 'אין חיבור לשרת. בדקו את החיבור לאינטרנט ונסו שוב.';
+export const NOT_BUILT_YET = 'החלק הזה עדיין בבנייה ויהיה זמין בשלב הבא של המעבר.';
+
+function notBuiltYet(): never {
+  throw new ApiError(NOT_BUILT_YET, 0, 'not_built_yet');
+}
+
+function isErrorBody(value: unknown): value is ApiErrorBody {
+  return typeof value === 'object' && value !== null && typeof (value as { error?: unknown }).error === 'string';
+}
+
+interface RequestOptions {
+  /** An admin route answering 401 sends the browser to the admin sign-in (not for login and session). */
+  readonly signInOn401?: boolean;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
+  const init: RequestInit = { method, cache: 'no-store', credentials: 'same-origin', headers: {} };
+  if (method !== 'GET' && method !== 'DELETE') {
+    // Every write declares JSON, even with no body (server/http.ts).
+    init.headers = { 'content-type': 'application/json' };
+    init.body = JSON.stringify(body ?? {});
+  }
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, init);
+  } catch {
+    throw new ApiError(NO_CONNECTION, 0, 'no_connection');
+  }
+  // A body that is not JSON, such as a proxy's error page, counts as no body.
+  const payload: unknown = await response.json().catch(() => null);
+  if (response.ok) return payload as T;
+  if (response.status === 401 && options.signInOn401 && window.location.pathname !== '/admin-login') {
+    window.location.assign('/admin-login');
+  }
+  if (isErrorBody(payload)) throw new ApiError(payload.error, response.status, payload.code, payload.fields ?? []);
+  throw new ApiError(SERVER_ERROR, response.status, 'internal');
+}
+
+const admin = <T>(method: string, path: string, body?: unknown) =>
+  request<T>(method, `/admin${path}`, body, { signInOn401: true });
+
+const game = (id: string, action = '') => `/games/${encodeURIComponent(id)}${action}`;
+const experiment = (id: string, action = '') => `/experiments/${encodeURIComponent(id)}${action}`;
+
+export const api = {
+  admin: {
+    login: (password: string) => request<AdminSessionInfo>('POST', '/admin/login', { password }),
+    logout: () => request<{ ok: true }>('POST', '/admin/logout'),
+    /** 200 while signed in; an ApiError with status 401 otherwise. Never redirects. */
+    session: () => request<AdminSessionInfo>('GET', '/admin/session'),
+
+    listGames: async () => (await admin<{ games: Game[] }>('GET', '/games')).games,
+    getGame: async (id: string) => (await admin<{ game: Game }>('GET', game(id))).game,
+    createGame: async (input: GameInput) => (await admin<{ game: Game }>('POST', '/games', input)).game,
+    updateGame: async (id: string, input: GameInput) => (await admin<{ game: Game }>('PUT', game(id), input)).game,
+    deleteGame: (id: string) => admin<{ ok: true }>('DELETE', game(id)),
+    submitGame: async (id: string) => (await admin<{ game: Game }>('POST', game(id, '/submit'))).game,
+    approveGame: async (id: string) => (await admin<{ game: Game }>('POST', game(id, '/approve'))).game,
+    returnGame: async (id: string, note: string) => (await admin<{ game: Game }>('POST', game(id, '/return'), { note })).game,
+    duplicateGame: async (id: string) => (await admin<{ game: Game }>('POST', game(id, '/duplicate'))).game,
+
+    listExperiments: async () => (await admin<{ experiments: Experiment[] }>('GET', '/experiments')).experiments,
+    getExperiment: async (id: string) => (await admin<{ experiment: Experiment }>('GET', experiment(id))).experiment,
+    createExperiment: async (input: ExperimentInput) =>
+      (await admin<{ experiment: Experiment }>('POST', '/experiments', input)).experiment,
+    updateExperiment: async (id: string, input: ExperimentInput) =>
+      (await admin<{ experiment: Experiment }>('PUT', experiment(id), input)).experiment,
+    setExperimentStatus: async (id: string, status: ExperimentStatus) =>
+      (await admin<{ experiment: Experiment }>('PATCH', experiment(id, '/status'), { status })).experiment,
+
+    // Stage 5: the live monitor, the CSV exports and releasing a participant (Q23).
+    experimentMonitor: (_id: string): Promise<never> => Promise.resolve().then(notBuiltYet),
+    exportUrl: (_id: string, _file: string): never => notBuiltYet(),
+    releaseParticipant: (_id: string, _participantId: string): Promise<never> => Promise.resolve().then(notBuiltYet),
+  },
+
+  // Stages 3-4: joining, the comprehension check, matching and live play.
+  participant: {
+    publicExperiment: (_id: string, _participantId: string | null): Promise<never> => Promise.resolve().then(notBuiltYet),
+    join: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
+    session: (): Promise<never> => Promise.resolve().then(notBuiltYet),
+    submitQuiz: (_answers: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
+    lobby: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
+    state: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
+    action: (_input: unknown): Promise<never> => Promise.resolve().then(notBuiltYet),
+  },
+};

@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
+import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -35,12 +36,23 @@ export default defineConfig(
     },
   },
   {
-    files: ['**/*.js', '**/*.mjs', '**/*.cjs'],
+    // Plain JavaScript, including the screens ported from the reference as .jsx: linted, not type-checked.
+    files: ['**/*.js', '**/*.mjs', '**/*.cjs', '**/*.jsx'],
     extends: [tseslint.configs.disableTypeChecked],
+  },
+  {
+    // The browser app.
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/engine/**'],
+    languageOptions: { globals: globals.browser },
+    plugins: { 'react-hooks': reactHooks },
+    rules: { 'react-hooks/rules-of-hooks': 'error' },
   },
   {
     rules: {
       'no-restricted-imports': ['error', { patterns: [referenceIsReadOnly, sharedCodeNotInApi] }],
+      // A leading underscore marks a parameter kept for its signature, such as a stub's.
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
   },
   {
