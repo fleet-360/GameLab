@@ -131,3 +131,99 @@ export interface ExperimentInput {
   participant_cap: number;
   windows: ExperimentWindowInput[];
 }
+
+// Participant area (stage 3). Every participant reply carries serverNow, the server's time.
+
+export type ParticipantStatus = 'entering' | 'waiting' | 'playing' | 'done' | 'excluded' | 'dropped';
+
+/** excluded_reason for an excluded participant, drop_reason for a dropped one. */
+export type ParticipantReason = 'quiz_failed' | 'missed_both_chances' | 'no_heartbeat' | 'turn_not_seen' | 'left_while_waiting';
+
+export interface JoinWindowInfo {
+  /** 0 to 2; screens show it plus one. */
+  index: number;
+  joinOpensAt: string;
+  joinClosesAt: string;
+  sessionEndsAt: string;
+}
+
+/** What the join page shows before anyone has joined: no participant and no game details. */
+export interface PublicExperimentInfo {
+  id: string;
+  title: string;
+  gameTitle: string;
+  identifierLabel: string;
+}
+
+/** GET /api/participant/experiments/:id */
+export interface PublicExperiment {
+  serverNow: string;
+  experiment: PublicExperimentInfo;
+  /**
+   * open: the identifier form. full: rule 16's message (Q14). upcoming: before the first window or
+   * between windows, with nextWindow. over: after the last window. closed: the researcher closed it.
+   */
+  joinState: 'open' | 'full' | 'upcoming' | 'over' | 'closed';
+  openWindow: JoinWindowInfo | null;
+  nextWindow: JoinWindowInfo | null;
+}
+
+/** The game as a participant sees it: no correct answers (rule 10), nothing from the review. */
+export interface ParticipantGame {
+  title: string;
+  actions1: string[];
+  actions2: string[];
+  payoffs: PayoffRow[];
+  instructions: string;
+  show_table: boolean;
+  questions: Array<{ question: string; options: string[] }>;
+}
+
+/** Where a participant stands; the lobby sends this on every poll. */
+export interface ParticipantProgress {
+  serverNow: string;
+  status: ParticipantStatus;
+  reason: ParticipantReason | null;
+  /** Comprehension attempts so far: 0 or 1 while entering. */
+  quizAttempts: number;
+  completedInteractions: number;
+  /** learning_interactions + 1 */
+  totalInteractions: number;
+  /** While playing: the interaction, with the participant's own number and test flag (rule 8). */
+  interaction: { id: string; number: number; isTest: boolean } | null;
+  /** Once done (rule 11). */
+  payment: { amount: string } | null;
+}
+
+/** GET /api/participant/session, and inside the join and quiz replies. */
+export interface ParticipantSession extends ParticipantProgress {
+  experiment: PublicExperimentInfo;
+  /** The first and last two characters, or the first one for 5 characters or fewer (Q7). */
+  maskedIdentifier: string;
+  game: ParticipantGame;
+}
+
+/** POST /api/participant/join (201) */
+export interface JoinReply {
+  token: string;
+  session: ParticipantSession;
+}
+
+/** POST /api/participant/quiz: only whether it passed, never which answers were right (rule 10). */
+export interface QuizReply {
+  passed: boolean;
+  attempt: number;
+  excluded: boolean;
+  session: ParticipantSession;
+}
+
+/** POST /api/participant/lobby */
+export interface LobbyReply extends ParticipantProgress {
+  /** Live participants waiting in this experiment, the caller included; null when not counted. */
+  pooled: number | null;
+}
+
+/** POST /api/admin/experiments/:id/participants/release (Q23) */
+export interface ReleaseReply {
+  released: { identifier: string };
+}

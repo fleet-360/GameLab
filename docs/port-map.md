@@ -584,7 +584,7 @@ Reference citations are relative to `reference/base44`. Port paths are relative 
 - Stage 0 built that pipeline in `server/http.ts`, which every `api/` file calls with its group: match the route (404, or 405 with `Allow`), check the variables the route declares (500 `misconfigured`), read the body (every POST, PUT and PATCH must declare `application/json`, even with no body; at most 256 KB; otherwise 400 or 413), open the `Db`, run the handler, write JSON, and end the `Db` in `finally`. The error texts are in `server/errors.ts`, and logs name an error's type, code, message and stack only, then the same for the error that caused it (`errorForLog`), never its other fields.
 - `pnpm dev` runs `scripts/dev-api.ts`, which listens on 127.0.0.1, port 3001. It serves every group through the same `server/http.ts` and `server/routes.ts`, with `DATABASE_URL` when it is set and otherwise a PGlite database in `.pglite/` (`PGLITE_DATA_DIR` overrides it), migrated at start. Once the frontend is copied in, Vite proxies `/api` to it. Playwright starts it on an in-memory PGlite.
 - Each handler checks its body and path parameters with a `zod` schema; a mismatch gets 400 (proposal). The reference lists `zod` in `package.json:79` but never imports it.
-- Bodies are JSON, except the CSV exports. Every response carries `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Every participant response carries `serverNow`, the server time.
+- Bodies are JSON, except the CSV exports. Every response carries `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Every successful participant response carries `serverNow`, the server time: the join page's experiment info at its top level, and the session, join, quiz and lobby replies in the participant's progress. Error bodies carry only their text and code, except the 409s that carry the session (`quiz_closed`) or the next window (`outside_window`).
 - Heartbeats (rules 7-9). A participant's heartbeat is the server time of their last call that counts as one:
   - `participantSession` writes `participants.last_seen_at` for an `entering`, `waiting` or `playing` participant, and `submitQuiz` for an `entering` one (Q14 counts entering participants by it).
   - `lobby` writes it for a `waiting` caller, after the rule 9 check.
@@ -1116,12 +1116,12 @@ In each table, "Lines" refers to the file named in the heading. "Base44 plumbing
 
 | Symbol | Lines | What it does | Port |
 |---|---|---|---|
-| `publicGame` | 3-11 | Strips `correct` from questions; every other snapshot field, admin ones included, passes through | `playerView` in `src/engine/view.ts` carries only the play screen's fields; the instructions and questions screen gets its own whitelist in stage 3 (rule 10) |
+| `publicGame` | 3-11 | Strips `correct` from questions; every other snapshot field, admin ones included, passes through | `playerView` in `src/engine/view.ts` carries only the play screen's fields; the instructions and questions screen gets its own whitelist, `readSession` in `server/participants.ts` (stage 3, rule 10) |
 | `getPayoff` | 13-17 | Payoff of an action pair, 0/0 if missing | `payoffOf` in `src/engine/game.ts`; a missing cell throws instead of paying 0, because validation requires every cell before approval |
 | `getParticipantPayoff` | 19-24 | A participant's payoff | `drawPayment` in `src/engine/payment.ts` reads the participant's own `final_payoffN` |
 | `calculatePayment` | 26-41 | 80/20 draw with `Math.random()`, rounded to 2 decimals, with no floor, so it can be negative (line 40) | `drawPayment` in `src/engine/payment.ts`, with injected randomness, exact rounding and a floor at 0 (rule 11, Q13, Q31, Q32) |
-| `isInWindow` | 43-49 | Index of the open window, in array order, bounds included; defaults to `new Date()` | Stage 3: `src/engine/windows.ts`, windows ordered by `join_opens_at`, `now` passed in |
-| `getNextWindow` | 51-57 | Next window, in array order | Stage 3: `src/engine/windows.ts` |
+| `isInWindow` | 43-49 | Index of the open window, in array order, bounds included; defaults to `new Date()` | `windowsAt` in `src/engine/participant.ts` (stage 3): the window open at `now`, which is passed in, bounds included |
+| `getNextWindow` | 51-57 | Next window, in array order | `windowsAt` in `src/engine/participant.ts` (stage 3): the earliest window that opens after `now` |
 | `csvEscape` | 59-66 | CSV quoting | `server/export` ("## CSV export") |
 | `blank` (internal) | 68-70 | Null to empty cell | `server/export` |
 | `actionLabel` (internal) | 73-78 | Action name for a participant | `server/export` |
@@ -1172,12 +1172,13 @@ Stage 1 ported the game rules to `src/engine`, imported through `src/engine/inde
 | `view.ts` | `playerView`, what one participant may see | `base44/shared/roundLogic.ts:482-523` |
 | `game.ts` | `payoffOf`, `payoffTable` from each player's point of view, and `maxPayout` | `base44/shared/gameLogic.ts:13-24`, `src/components/lab/PayoffTable.jsx:4-6` |
 | `validation.ts` | `validateGame`, with field-level errors | `src/components/lab/gameHelpers.js:3-15` |
-| `matching.ts` | `isLive`, `pickPartner`, `matchParticipant` and `startInteraction` (T1) | `base44/shared/matchmaking.ts:15-19`, `:35-48`, `:77-140` |
+| `matching.ts` | `isLive`, `partnerCandidates` (the live candidates, which the lobby checks before it takes the experiment's lock; stage 3), `pickPartner`, `matchParticipant` and `startInteraction` (T1) | `base44/shared/matchmaking.ts:15-19`, `:35-48`, `:77-140` |
+| `participant.ts` | stage 3: `normalizeIdentifier` and `stripDirectionMarks` (rule 12, Q24), `gradeQuiz` and `quizOutcome` (rule 10, Q18), `windowsAt` (Q15, Q33), `leftWhileWaiting` (rule 9, Q21), `countsTowardCap` and `isFull` (rule 16, Q14) | `base44/functions/joinExperiment/entry.ts:9`, `base44/functions/submitQuiz/entry.ts:19-22`, `base44/shared/gameLogic.ts:43-57`, `base44/functions/closeStaleInteractions/entry.ts:35-41` |
 | `payment.ts` | `drawPayment` | `base44/shared/gameLogic.ts:19-41` |
 | `decimal.ts` | exact decimal arithmetic for points and shekels (Q31) | `base44/shared/gameLogic.ts:40` |
 | `random.ts` | draws from the injected source | none |
 
-`src/engine/windows.ts` (`isInWindow`, `getNextWindow`) comes with the join and lobby routes in stage 3, and `src/engine/quiz.ts` with the quiz route.
+Stage 3 put what the entry routes decide in one file, `participant.ts`, instead of the `windows.ts` and `quiz.ts` planned here.
 
 #### The reducer
 
@@ -1348,18 +1349,19 @@ Step 2 comes before step 3 because `CLAUDE.md` reads `now` after the locks are t
 
 #### Matching
 
-Matching lives in `server/matching.ts` and runs as one transaction per lobby call.
+Matching lives in `server/handlers/participant-lobby.ts`, with the pool queries in `server/participants.ts`. Each lobby call first runs the experiment's lazy sweep (see "The sweep"), then:
 
-1. `BEGIN`, then `pg_advisory_xact_lock` on a key derived from the experiment id.
-2. In one statement ordered by id, lock the caller's row and the experiment's `waiting` rows `FOR UPDATE`.
-3. Read `now` once.
-4. A caller who is not `waiting` gets their status back. A caller who fails rule 9 is dropped as `left_while_waiting`. Otherwise write the caller's heartbeat.
-5. Build the match with `src/engine/matching.ts` (rule 8, Q3): a live candidate, roles drawn with the injected random source, each side's number and test flag; a closed experiment offers none (Q6). If there is no candidate, commit.
-6. Insert the interaction and its `start` event as the engine returned them.
-7. Set both players to `playing`, with `last_partner_id` and `last_interaction_id`.
-8. `COMMIT`.
+1. A check without locks reads the experiment's `waiting` rows and asks `partnerCandidates` (`src/engine/matching.ts`) whether the caller has a live candidate. If the caller is not `waiting`, the experiment is closed or no candidate is live, the call only writes the caller's heartbeat: it locks the caller's row alone, applies rule 9 to it and answers with the live count. So a participant waiting alone, the common case, never takes the experiment's lock (stage 3).
+2. Otherwise one transaction: `BEGIN`, then `pg_advisory_xact_lock` on a key derived from the experiment id.
+3. In one statement ordered by id, lock the caller's row and the experiment's `waiting` rows `FOR UPDATE`.
+4. Read `now` once.
+5. A caller who is not `waiting` gets their status back. Waiting rows that fail rule 9, the caller's included, are dropped as `left_while_waiting`. Otherwise write the caller's heartbeat.
+6. Build the match with `src/engine/matching.ts` (rule 8, Q3): a live candidate, roles drawn with the injected random source, each side's number and test flag; a closed experiment offers none (Q6). If there is no candidate, because the one seen in step 1 has left, commit.
+7. Insert the interaction and its `start` event as the engine returned them.
+8. Set both players to `playing`, with `last_partner_id` and `last_interaction_id`. The update requires both rows still `waiting`, and anything else fails the transaction.
+9. `COMMIT`.
 
-Locking every waiting row keeps `now` after the locks, as `CLAUDE.md` requires. Its cost with a full class is unmeasured. The classroom load test (stage 6) measures it. If it is too slow, the fallback is to lock only the caller and the chosen partner, then check both again.
+The reply carries the caller's progress and `pooled`: the live waiting participants, the caller included, as the reference counted them (`base44/shared/matchmaking.ts:57`). Both players move on at their next lobby reply, whichever of them triggered the match. Locking every waiting row keeps `now` after the locks, as `CLAUDE.md` requires. Its cost with a full class is unmeasured. The classroom load test (stage 6) measures it. If it is too slow, the fallback is to lock only the caller and the chosen partner, then check both again. `tests/participant-concurrency.test.ts` sends simultaneous lobby calls on Postgres 18 and checks that no participant is ever in two interactions.
 
 #### Lock order
 
@@ -1371,9 +1373,11 @@ The lock order, from `CLAUDE.md`:
 `changeInteraction` never takes the advisory lock. Players it sends back to the pool are matched by their own next lobby call.
 
 Other writers:
-- `join` takes the advisory lock, then inserts, so the rule 16 count is exact.
-- `submitQuiz` and `participantSession` lock only the caller's participant row.
+- `join` takes the advisory lock, then inserts, so the rule 16 count and the unique identifier hold under simultaneous joins (`tests/participant-concurrency.test.ts`).
+- `submitQuiz`, `participantSession` and a lobby call that finds no live candidate lock only the caller's participant row.
 - The sweep's waiting drop takes the advisory lock, then the experiment's `waiting` rows in id order.
+- `releaseParticipant` (Q23) takes the advisory lock, then the participant's row.
+- `updateExperiment` and `setExperimentStatus` take the advisory lock first (stage 3). A save then never removes a window while a join into it is under way, and no join or match that read the old status commits after a close (Q6).
 
 #### Stale-action protection
 
@@ -1408,7 +1412,7 @@ The reference has no transactions:
 
 #### When it runs
 
-At the start of every lobby, state, monitor and export request, for that request's experiment. The claim runs as its own statement, before the request's own transaction.
+At the start of every lobby, state, monitor and export request, for that request's experiment. The claim runs as its own statement, before the request's own transaction. Stage 3 runs it from the lobby route, with step 2 only; stage 4 adds step 1 and the state route, and stage 5 the monitor and export routes.
 
 #### The claim
 
@@ -1419,9 +1423,11 @@ UPDATE experiments
    SET swept_at = date_trunc('milliseconds', clock_timestamp())
  WHERE id = $1
    AND (swept_at IS NULL
-        OR swept_at <= date_trunc('milliseconds', clock_timestamp()) - interval '15 seconds')
+        OR swept_at <= date_trunc('milliseconds', clock_timestamp()) - make_interval(secs => $2::int))
 RETURNING swept_at;
 ```
+
+`$2` is `SWEEP_INTERVAL_SECONDS`, 15 (`server/sweep.ts`).
 
 The claim does not move `experiments.updated_at`: `experiments_set_updated_at` skips updates that change `swept_at`, so the experiments list stays ordered by the last edit.
 
@@ -1515,9 +1521,10 @@ The claim does not move `experiments.updated_at`: `experiments_set_updated_at` s
 
 #### Participant
 
-- `join` returns a token: the participant id, the experiment id and an issue time, signed with HMAC-SHA256 under `PARTICIPANT_TOKEN_SECRET`. It expires 2 hours after the participant's window session ends (401 with code `token_expired`). Until then, the participant's status decides what the token can still do (proposal).
+- `join` returns a token: the participant id, the experiment id and an issue time, signed with HMAC-SHA256 under a key derived from `PARTICIPANT_TOKEN_SECRET` (`server/participant-auth.ts`), written as `v1.<participant id>.<experiment id>.<issue time in ms>.<signature>`. It expires 2 hours after the participant's window session ends (401 with code `token_expired`). Until then, the participant's status decides what the token can still do (proposal).
 - The client sends it as `Authorization: Bearer <token>` to the session, quiz, lobby, state and action routes. Where the client stores it: Q7 and "## Frontend: routes, screens and packages".
-- The server checks the signature, loads the participant, and checks that the participant belongs to the token's experiment. A failure gets 401.
+- The server checks the signature, loads the participant, and checks that the participant belongs to the token's experiment. A failure gets 401 with code `token_invalid`. The check runs before the body is read, as on the admin routes.
+- Every participant route needs `PARTICIPANT_TOKEN_SECRET`, the public join page and the join included, and answers 500 `misconfigured` without it.
 
 #### Cron
 
@@ -1587,13 +1594,13 @@ The port removes the gate, `AuthProvider`, `UserNotRegisteredError` and `<Toaste
 
 ### Files
 
-There are 60 files outside `src/components/ui`: 12 keep, 24 change, 24 remove.
+There are 60 files outside `src/components/ui`: 10 keep, 26 change, 24 remove.
 
 | File | Port | Change |
 |---|---|---|
-| `src/main.jsx` | keep | Renders `App` (`:6-8`); no Base44 code; its `@/` imports (`:3-4`) need the alias |
+| `src/main.jsx` | change | Renders `App` (`:6-8`); no Base44 code; its `@/` imports (`:3-4`) need the alias; imports Heebo's weights 300-800 from `@fontsource/heebo` (Q36) |
 | `src/App.jsx` | change | Remove `AuthProvider` (`:6,70,78`), the gate (`:21-42`), `UserNotRegisteredError` (`:7`) and `Toaster` (`:1,76`) |
-| `src/index.css` | keep | Tailwind layers (`:3-5`) and the theme variables `ui/dialog` uses; Heebo from Google Fonts (`:1`), self-hosting optional; the chart, sidebar and `.dark` variables (`:28-32,38-45,48-81`) can go with the Tailwind colours |
+| `src/index.css` | change | Tailwind layers (`:3-5`) and the theme variables `ui/dialog` uses; the Google Fonts import of Heebo (`:1`) goes, because the app serves the same font (Q36); the chart, sidebar and `.dark` variables (`:28-32,38-45,48-81`) can go with the Tailwind colours |
 | `src/api/base44Client.js` | remove | SDK client (`:6-12`); `src/lib/api.ts` replaces it |
 | `src/components/AuthLayout.jsx` | remove | Used only by removed auth pages |
 | `src/components/GoogleIcon.jsx` | remove | Used only by removed auth pages |
@@ -1614,7 +1621,7 @@ There are 60 files outside `src/components/ui`: 12 keep, 24 change, 24 remove.
 | `src/components/lab/InstructionsEditor.jsx` | keep | `react-quill-new` (`:2-3`) |
 | `src/components/lab/LabLayout.jsx` | change | Logout calls `POST /api/admin/logout`, then reloads `/admin-login` as today (`:14`) |
 | `src/components/lab/ParticipantGame.jsx` | change | One state poll; actions with kind and version; server-time countdown; per-participant header; texts for rules 13, 7 and 6 |
-| `src/components/lab/ParticipantLobby.jsx` | change | `POST /api/participant/lobby` every 1.5 s (`:4,17,41`); `learning_interactions` (`:45`); `completedInteractions` and `totalInteractions` from the session and lobby responses (`:10`); the partner notice above the waiting text (Q17); stop and show the end screen on `dropped` as well as `excluded` (`:32`), because the lobby no longer folds dropped into excluded |
+| `src/components/lab/ParticipantLobby.jsx` | change | `POST /api/participant/lobby` every 1.5 s (`:4,17,41`), one request at a time, and at once when the tab becomes visible; `learning_interactions` (`:45`); `completedInteractions` and `totalInteractions` from the session and lobby responses (`:10`); the last update from `serverNow` in Israel time, labelled 'עדכון אחרון (שעון ישראל)', instead of 'הדגימה האחרונה' on the browser clock (`:46-47,57`); the partner notice above the waiting text (Q17, stage 4); stop and show the end screen on `dropped` as well as `excluded` (`:32`), because the lobby no longer folds dropped into excluded |
 | `src/components/lab/PayoffEditor.jsx` | keep | No API calls |
 | `src/components/lab/PayoffTable.jsx` | keep | No API calls |
 | `src/components/lab/PreviewFlow.jsx` | keep | Admin preview, no API calls |
@@ -1644,7 +1651,7 @@ There are 60 files outside `src/components/ui`: 12 keep, 24 change, 24 remove.
 | `src/pages/ForgotPassword.jsx` | remove | Platform auth page |
 | `src/pages/GameEditor.jsx` | change | Save, submit, approve and return through their own routes (`:21,26`); the review panel's buttons first save the edited game, then approve or return it, as today's buttons save it together with the new status (`:26`); approved games read-only with a duplicate action, replacing the note that saving returns them to draft (`:26`); the review-note warning shows for `returned` (`:26`); a null `review_note` must not reach `.trim()` (`:26`); on a submitted game the footer hides 'הגשה לבדיקה', and 'שמירת טיוטה' saves with PUT and leaves the game submitted, so it no longer withdraws the submission as today |
 | `src/pages/Games.jsx` | change | `api.admin.listGames()` (`:10`) |
-| `src/pages/JoinExperiment.jsx` | change | Public info, join, session and quiz through `src/lib/api.ts`; token in localStorage, moved to sessionStorage once a final screen has been shown, with a 'זה לא אני / משתתף חדש' button (Q7); the instructions and quiz call the session every 60 s (Q14); window state from the server; full screen; re-checks; drop the unused `Clock` (`:4`) |
+| `src/pages/JoinExperiment.jsx` | change | Public info, join, session and quiz through `src/lib/api.ts`; token in localStorage, moved to sessionStorage once a final screen has been shown, with a 'זה לא אני / משתתף חדש' button (Q7); the instructions and quiz call the session every 60 s (Q14); window state from the server; full screen; re-checks; drop the unused `Clock` (`:4`); the game screen is a placeholder until stage 4 |
 | `src/pages/Login.jsx` | remove | Platform auth page |
 | `src/pages/Mfa.jsx` | remove | Platform auth page |
 | `src/pages/OAuthConsent.jsx` | remove | Platform auth page; its comment points at `base44/mcp/config.json` (`:8`), which the export lacks |
@@ -1688,18 +1695,20 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 **`JoinExperiment` on mount**
 
 - Read `slot` (`src/pages/JoinExperiment.jsx:11`) and the stored token.
-- Call `GET /api/participant/experiments/:id`.
-- When a token exists, also call `GET /api/participant/session` and resume from its phase. This replaces the client-side resume rules (`src/pages/JoinExperiment.jsx:39-56`) and the lobby call made only to fetch a reason (`:46`). As today, a stored participant resumes before the closed and window checks run (`src/pages/JoinExperiment.jsx:57-60`).
+- When a token is stored, call `GET /api/participant/session` and resume from the participant's status. The session carries the experiment's title and the game, so the public route is not called (stage 3). This replaces the client-side resume rules (`src/pages/JoinExperiment.jsx:39-56`) and the lobby call made only to fetch a reason (`:46`). As today, a stored participant resumes before the closed and window checks run (`src/pages/JoinExperiment.jsx:57-60`).
+- Without a token, or after a 401, which deletes it, call `GET /api/participant/experiments/:id`; its join state picks the screen.
+- An entering participant resumes at the step this tab last showed: the instructions, or the quiz with the answers chosen so far (see Storage).
 
 **`JoinExperiment` screens**
 
-- The screens are: loading, not found, closed, outside window, full (new), identifier, instructions, quiz, lobby, game, result, done and excluded.
+- The screens are: loading, not found, closed, outside window, full (new), identifier, instructions, quiz, lobby, game, result, done and excluded. Stage 3 adds an error screen with a retry button for a server that does not answer, and shows the closed screen after the last window with its own sentence, 'חלונות ההשתתפות בניסוי זה הסתיימו.'. In stage 3 the game screen is a placeholder that shows the match worked; the result screen comes with live play in stage 4.
 - The server decides the window state, so the browser-clock checks (`src/pages/JoinExperiment.jsx:58-60`, `:105-106`) go.
 
 **`JoinExperiment` reason texts**
 
 - Texts are keyed by code:
-  - `quiz_failed`, `no_heartbeat`, `turn_not_seen` and `left_while_waiting` use the texts in `base44/functions/lobbyJoin/entry.ts:17-18,20-21`;
+  - `quiz_failed`, `no_heartbeat` and `turn_not_seen` use the texts in `base44/functions/lobbyJoin/entry.ts:17-18,20`;
+  - `left_while_waiting` uses the text Q37 proposes, because the reference's (`base44/functions/lobbyJoin/entry.ts:21`) speaks only of a lost connection;
   - `missed_both_chances` uses the text at `base44/shared/roundLogic.ts:444`.
 - `test_cleanup` and `dropout` (`base44/functions/lobbyJoin/entry.ts:16,19`) have no port code, so their texts go.
 - An unknown code falls back to 'לא ניתן להמשיך בניסוי.' (`src/pages/JoinExperiment.jsx:127`).
@@ -1719,13 +1728,13 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 
 | Call site | Today | `src/lib/api.ts` | Route |
 |---|---|---|---|
-| `src/pages/JoinExperiment.jsx:34` | `functions.invoke('experimentPublic')`: experiment, game, own record | `participant.getExperiment(id)`; `participant.session()` when a token is stored | `GET /api/participant/experiments/:id`; `GET /api/participant/session` |
-| `src/pages/JoinExperiment.jsx:46` | `functions.invoke('lobbyJoin')`, only to read an exclusion reason | `participant.session()` | `GET /api/participant/session` |
+| `src/pages/JoinExperiment.jsx:34` | `functions.invoke('experimentPublic')`: experiment, game, own record | `participant.getExperiment(id)`; `participant.session(token)` when a token is stored | `GET /api/participant/experiments/:id`; `GET /api/participant/session` |
+| `src/pages/JoinExperiment.jsx:46` | `functions.invoke('lobbyJoin')`, only to read an exclusion reason | `participant.session(token)` | `GET /api/participant/session` |
 | `src/pages/JoinExperiment.jsx:69` | `functions.invoke('joinExperiment')` | `participant.join(experimentId, identifier)` | `POST /api/participant/join` |
-| `src/pages/JoinExperiment.jsx:84` | `functions.invoke('submitQuiz')` | `participant.submitQuiz(answers)` | `POST /api/participant/quiz` |
-| `src/components/lab/ParticipantLobby.jsx:17` | `functions.invoke('lobbyJoin')`: heartbeat and matching | `participant.lobby()` | `POST /api/participant/lobby` |
-| `src/components/lab/ParticipantGame.jsx:76` | `functions.invoke('gameState')` | `participant.state()` | `POST /api/participant/state` |
-| `src/components/lab/ParticipantGame.jsx:163` | `functions.invoke('gameAction')` with `{action}` or `{keep: true}` (`:237,241`) | `participant.action(body)`, with the body for its kind: `{kind: 'initial', actionIndex, chance}`, `{kind: 'change', actionIndex, version}` or `{kind: 'keep', version}` | `POST /api/participant/action` |
+| `src/pages/JoinExperiment.jsx:84` | `functions.invoke('submitQuiz')` | `participant.submitQuiz(token, answers)` | `POST /api/participant/quiz` |
+| `src/components/lab/ParticipantLobby.jsx:17` | `functions.invoke('lobbyJoin')`: heartbeat and matching | `participant.lobby(token)` | `POST /api/participant/lobby` |
+| `src/components/lab/ParticipantGame.jsx:76` | `functions.invoke('gameState')` | `participant.state(token)` (stage 4) | `POST /api/participant/state` |
+| `src/components/lab/ParticipantGame.jsx:163` | `functions.invoke('gameAction')` with `{action}` or `{keep: true}` (`:237,241`) | `participant.action(token, body)` (stage 4), with the body for its kind: `{kind: 'initial', actionIndex, chance}`, `{kind: 'change', actionIndex, version}` or `{kind: 'keep', version}` | `POST /api/participant/action` |
 | `src/components/lab/ParticipantGame.jsx:38` | `functions.invoke('reportLoad')` in the wrapper `reportRateLimit` (`:34-39`), at most once a minute (`:33-37`), after a 429 (`:87,129,172`) | removed | none |
 | `src/components/lab/ParticipantGame.jsx:112` | `entities.RoundSignal.get(signalId)` | removed; the state poll replaces it | none |
 | `src/components/lab/ParticipantGame.jsx:137-140,146` | `entities.RoundSignal.subscribe` (realtime) and its unsubscribe | removed | none |
@@ -1768,8 +1777,8 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 
 - **Transport.** It is the only way the browser talks to the server. It uses same-origin `fetch` on relative `/api/...` paths, with JSON bodies and `cache: 'no-store'`. There is no base-URL setting and no `VITE_` variable: production is same-origin, and `pnpm dev` proxies `/api` (see Config files).
 - **Admin credentials.** Admin methods send no credentials of their own; the browser sends the httpOnly cookie. The password travels once, in the body of `POST /api/admin/login`.
-- **Participant credentials.** Participant methods read the token from localStorage, or from sessionStorage once a final screen has moved it there (see Storage), and send `Authorization: Bearer <token>`. `join` stores the token from its response.
-- **Errors.** A non-2xx response throws `ApiError {status, message, body}`, where `message` is `body.error` or 'שגיאת שרת' (the fallback in `src/lib/labAdmin.js:14`). Screens show `e.message`. They stop reading `e.response?.data?.error`, as they do today in `src/pages/JoinExperiment.jsx:76`, `src/pages/AdminLogin.jsx:20`, `src/pages/ExperimentStatus.jsx:40`, `src/components/lab/ParticipantLobby.jsx:37`, `src/components/lab/ParticipantGame.jsx:89,174` and `src/lib/labAdmin.js:14`.
+- **Participant credentials.** Participant methods take the token as their first argument and send it as `Authorization: Bearer <token>`. The join page keeps it: `src/lib/participant-storage.ts` reads and writes it under the key for the experiment and `?slot=`, in localStorage, or in sessionStorage once a final screen has moved it there (see Storage). The client holds no storage of its own, because only the page knows the experiment and the slot (stage 3).
+- **Errors.** A non-2xx response throws `ApiError {message, status, code, fields}`, where `message` is `body.error` or 'שגיאת שרת' (the fallback in `src/lib/labAdmin.js:14`). Screens show `e.message`. They stop reading `e.response?.data?.error`, as they do today in `src/pages/JoinExperiment.jsx:76`, `src/pages/AdminLogin.jsx:20`, `src/pages/ExperimentStatus.jsx:40`, `src/components/lab/ParticipantLobby.jsx:37`, `src/components/lab/ParticipantGame.jsx:89,174` and `src/lib/labAdmin.js:14`.
 - **Admin 401.** On any admin call except `login`, clear `['adminSession']` and go to `/admin-login`. On `login`, a 401 means a wrong password and shows 'סיסמה שגויה' (`src/pages/AdminLogin.jsx:19`).
 - **Participant 401.** Delete the stored token and reload the public info, which picks the screen.
 - **409 on `action`.** The body carries the current state and the caller's own participant status (rule 4, a stale version or a stale chance). The game screen applies that state, unlocks the buttons and shows no error. Today the 409 bodies already carry the state (`base44/functions/gameAction/entry.ts:56-59,102`), but the screen only shows the error (`src/components/lab/ParticipantGame.jsx:168-175`).
@@ -1781,7 +1790,8 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 
 | Key (storage) | Written and read at | Holds | Port |
 |---|---|---|---|
-| `lab_participant_<experimentId>`, plus `_<slot>` when `?slot=` is set (sessionStorage) | key `src/pages/JoinExperiment.jsx:11-12`; read `:33`; write `:74`; never cleared | the bare participant id, the only credential | localStorage, same key shape, holding the signed participant token; moved to sessionStorage under the same key once a done, excluded or dropped screen has been shown (rule 14, Q7) |
+| `lab_participant_<experimentId>`, plus `_<slot>` when `?slot=` is set (sessionStorage) | key `src/pages/JoinExperiment.jsx:11-12`; read `:33`; write `:74`; never cleared | the bare participant id, the only credential | localStorage, same key shape, holding the signed participant token; moved to sessionStorage under the same key once a done, excluded or dropped screen has been shown (rule 14, Q7); `src/lib/participant-storage.ts` |
+| `gamelab_ui_` followed by the same key (sessionStorage) | new | none | stage 3: an entering participant's step on this tab, the instructions or the quiz, and the answers chosen but not sent, so a refresh returns to them; cleared when the participant leaves `entering` and by the 'זה לא אני / משתתף חדש' button |
 | `lab_admin_authed` (sessionStorage) | write `src/pages/AdminLogin.jsx:16`; read `src/components/lab/AdminGate.jsx:3`; remove `src/components/lab/LabLayout.jsx:14` | `'true'` | none; the cookie, checked through `GET /api/admin/session` |
 | `lab_admin_password` (sessionStorage) | write `src/pages/AdminLogin.jsx:17`; read `src/lib/labAdmin.js:5`, `src/pages/ExperimentStatus.jsx:33`; remove `src/components/lab/LabLayout.jsx:14` | the plain admin password, sent with every admin call | none; the cookie |
 | `app-mfa-pkce:<appId>` (sessionStorage) | `src/lib/authMfa.js:32`; `src/lib/authMfaFlow.js:7,84-85,122` | PKCE verifier | removed |
@@ -1799,14 +1809,14 @@ The schema renames several fields (see "## Data model"). The kept screens adopt 
 
 | Where | Today | Port |
 |---|---|---|
-| Lobby, `src/components/lab/ParticipantLobby.jsx:4,40-42` | `lobbyJoin` at once, then every 10 s; stops on match, done or excluded (`:26-32`) | `POST /api/participant/lobby` every 1.5 s; same stop conditions, plus `dropped` |
+| Lobby, `src/components/lab/ParticipantLobby.jsx:4,40-42` | `lobbyJoin` at once, then every 10 s; stops on match, done or excluded (`:26-32`) | `POST /api/participant/lobby` every 1.5 s, one request at a time, and at once when the tab becomes visible; same stop conditions, plus `dropped` |
 | Game state, `src/components/lab/ParticipantGame.jsx:6,95-96` | `gameState` at once, then every 10 s | `POST /api/participant/state` every 1.5 s while waiting for the other player, every 5 s otherwise |
 | RoundSignal loop, `src/components/lab/ParticipantGame.jsx:12-15,101-135` | `RoundSignal.get` first after 2.5 s (`:135`), then every 2.5 s while waiting, 10 s otherwise, 1 s until a signal id arrives; backs off from 2.5 to 20 s after a 429 | removed |
 | Realtime subscription, `src/components/lab/ParticipantGame.jsx:137-140,146` | `RoundSignal.subscribe` refreshes on every change to this interaction's signal | removed |
 | Load report, `src/components/lab/ParticipantGame.jsx:33-38` | `reportLoad` after a 429, at most once a minute | removed |
 | Countdown, `src/components/lab/ParticipantGame.jsx:150-156` | 250 ms tick against the browser clock | 250 ms tick against server time |
 | Outside window, `src/pages/JoinExperiment.jsx:104-108` | next window computed once on the browser clock; never re-checks | `GET /api/participant/experiments/:id` every 5 s; shows the identifier screen once the window opens |
-| Closed and full screens | closed never re-checks (`src/pages/JoinExperiment.jsx:103`); no full screen exists | same 5 s re-check (proposal) |
+| Closed and full screens | closed never re-checks (`src/pages/JoinExperiment.jsx:103`); no full screen exists | same 5 s re-check (proposal), also on the closed screen shown after the last window, because a window can still be added |
 | Instructions and quiz, `src/pages/JoinExperiment.jsx` | no timer | `GET /api/participant/session` every 60 s, as a heartbeat (Q14) |
 | Monitor, `src/pages/ExperimentStatus.jsx:14,17` | experiment and overview every 5 s (`refetchInterval`) | keep 5 s, on `GET /api/admin/experiments/:id/status` and on the experiment |
 | Copy link, `src/pages/ExperimentStatus.jsx:26` | 2 s "copied" timer | keep |
@@ -1914,7 +1924,7 @@ Port:
 
 - **First failure.** The flow is the same, driven by the response from `POST /api/participant/quiz`. A first failure returns to the instructions with a warning note. The proposed text is the preview sentence above (Q18).
 - **Second failure.** It shows the excluded screen with the `quiz_failed` text, before any matching.
-- **No answers leak.** The response reports only passed, attempt and excluded. No per-question result and no correct answer reaches the browser.
+- **No answers leak.** The response reports only passed, attempt and excluded, with the participant's session. No per-question result and no correct answer reaches the browser: the session's game carries each question's text and options only (`readSession` in `server/participants.ts`).
 - **Reload.** `GET /api/participant/session` returns the attempt number, so a reload keeps ' · ניסיון שני'. Today this is derived from `quiz_attempts` (`src/pages/JoinExperiment.jsx:54`).
 
 ### Packages
@@ -1966,7 +1976,8 @@ Stage 0 added the lint and type-check packages: `typescript` 6.0 (`typescript-es
 | `tsx` | runs `scripts/migrate.ts`, `scripts/dev-api.ts` and the seed script | stage 0 |
 | `@playwright/test` | end-to-end tests: the config and an API smoke test (`e2e/health.spec.ts`) in stage 0; the admin screens in Chromium and the admin API over HTTP from stage 2 | stage 0 |
 | `ignore` | `tests/deploy.test.ts` checks `.gitignore` and `.vercelignore` with the matcher the Vercel CLI uses | stage 0 |
-| `zod` | request validation in the handlers (proposal) | stage 2 |
+| `zod` | request validation in the handlers | stage 2 |
+| `@fontsource/heebo` | the Heebo font served with the app, weights 300-800 imported in `src/main.jsx` (Q36) | stage 3 |
 
 ### Config files
 
@@ -1986,7 +1997,7 @@ Stage 0 added the lint and type-check packages: `typescript` 6.0 (`typescript-es
 | `README.md`, `AGENTS.base44-original.md`, `CLAUDE.base44-original.md` | Base44 workflow (`README.md:21-33`, including that plain `npm run dev` fails every `/api` call, `:32`) | not copied |
 | `base44/config.jsonc` | Base44 site build settings (`:3-8`); app name 'GameLab חוקרים משחקים' (`:2`) | not copied; the Vercel project settings replace it |
 | `base44/entities`, `functions`, `shared`, `workflows` | server side | see "## Data model" and "## Server: functions and shared logic"; `base44/actors` is dead code |
-| `vercel.json` (new) | none | stage 0 set `maxDuration` (30 s, above the database timeouts) for `api/*.ts`, with `"framework": null` and `"outputDirectory": "public"` until there was an `index.html`. Stage 2 switched to `"vite"` and `"dist"` and added the `/api/admin/:path*` rewrite and the SPA fallback `/((?!api/).*)` to `/index.html`, so deep links load; stage 3 adds `/api/participant/:path*` |
+| `vercel.json` (new) | none | stage 0 set `maxDuration` (30 s, above the database timeouts) for `api/*.ts`, with `"framework": null` and `"outputDirectory": "public"` until there was an `index.html`. Stage 2 switched to `"vite"` and `"dist"` and added the `/api/admin/:path*` rewrite and the SPA fallback `/((?!api/).*)` to `/index.html`, so deep links load; stage 3 added `/api/participant/:path*` |
 | `public/` (new) | absent | `robots.txt` (stage 0, `Disallow: /`), which Vite copies into `dist`, and a favicon |
 
 New frontend code is TypeScript (`src/lib/api.ts`). The ported screens stay `.jsx` until someone edits them.
@@ -2151,7 +2162,7 @@ These break no numbered rule.
 
 ## Open questions
 
-Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Questions from stage 2 on start at Q33; Q33-Q36 came up in stage 2. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Questions from stage 3 on start at Q37; Q37-Q39 came up in stage 3. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2187,10 +2198,13 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q30 | Pair the last partner again when nobody else is live? | 8 | Yes |
 | Q31 | Round amounts exactly, half away from zero? | 11 | Yes |
 | Q32 | The reference's two draws, learning interactions by own number? | 11 | Yes |
-| Q33 | Windows may not overlap from join opening to session end, not only in their join periods? | 9 | Open; the code follows the proposal (yes) |
-| Q34 | Participant cap from 2 to 1000? | 16 | Open; the code follows the proposal (yes) |
-| Q35 | The seed inserts the example games approved? | none | Open; the code follows the proposal (yes) |
-| Q36 | Serve the Heebo font from the app, not from Google Fonts? | none | Open; proposal yes, before participants use the app (stage 3); not done yet |
+| Q33 | Windows may not overlap from join opening to session end, not only in their join periods? | 9 | Yes |
+| Q34 | Participant cap from 2 to 1000? | 16 | Yes |
+| Q35 | The seed inserts the example games approved? | none | Yes |
+| Q36 | Serve the Heebo font from the app, not from Google Fonts? | none | Yes; done in stage 3 |
+| Q37 | One text for `left_while_waiting` that covers both of rule 9's causes, silence and the session's end? | 9 | Open; the code follows the proposal (yes) |
+| Q38 | A participant who never passes the quiz stays `entering`, and one who passes after the session end is dropped at their first lobby call? | 9, 10; participants.csv `status` | Open; the code follows the proposal (yes) |
+| Q39 | The forget button tells the server nothing, so a forgotten waiting participant stays in the pool until their heartbeat is 30 s old? | 7, 8 | Open; the code follows the proposal (yes) |
 
 ### Q1: Initial decision never received
 
@@ -2492,10 +2506,34 @@ Should `pnpm db:seed` insert the three example games approved, or as drafts?
 ### Q36: The Heebo font
 
 Should the app serve its font itself?
-- Reference: `src/index.css:1` loads Heebo from `fonts.googleapis.com`, so every page view, participants' included, sends the visitor's address to Google. The port kept this line unchanged.
+- Reference: `src/index.css:1` loads Heebo from `fonts.googleapis.com`, so every page view, participants' included, sends the visitor's address to Google. Stage 2 kept this line unchanged; stage 3 removed it.
 - Rule: none.
 - Proposal: yes, before participants use the app (stage 3): install the font as a package (for example `@fontsource/heebo`, the same font files), import it in `src/main.jsx`, and drop the import line. The look stays the same, nothing leaves the app's own domain, and the screens also work on a classroom network that blocks Google.
 - If no: the line stays, and participants' browsers keep contacting Google Fonts.
+
+### Q37: The text for left_while_waiting
+
+What does a participant dropped while waiting read?
+- Reference: 'לא הייתם מחוברים בזמן שהמתנתם לשידוך' (`base44/functions/lobbyJoin/entry.ts:21`), written for the silence alone.
+- Rule: 9, whose `left_while_waiting` has two causes: 5 minutes without a heartbeat, and still waiting after the window's session end. A participant who waited, connected, until the session ended would read that they were not connected.
+- Proposal: one code, as rule 9 names it, so the exports keep one value, with a text that covers both causes: 'ההמתנה לשידוך הסתיימה: לא הייתם מחוברים כמה דקות, או שזמן המפגש הסתיים.' The join page uses it now.
+- If no: the reference's text stays; or the two causes get two codes, which adds a value to the reason columns of participants.csv.
+
+### Q38: Participants who never pass the quiz
+
+What becomes of a participant who stops on the instructions or the quiz?
+- Reference: nothing. A wrong first answer leaves the record `entering` (`base44/functions/submitQuiz/entry.ts:28`), and the background pass looks only at waiting participants (`base44/functions/closeStaleInteractions/entry.ts:28`).
+- Rule: 9 drops waiting participants only, and 10 excludes after a second failure.
+- Proposal: as the reference. A participant who never passes stays `entering`, and participants.csv shows that status with `quiz_passed` false, which tells the researcher where they stopped. They stop counting toward the cap 5 minutes after their last call, or at their window's session end (Q14). One who passes after the session end becomes `waiting` and is dropped as `left_while_waiting` by their first lobby call (rule 9).
+- If no: the sweep also closes `entering` rows at the session end, for example as `dropped` with a new reason, which adds a value to the exports.
+
+### Q39: The forget button and the pool
+
+Should the 'זה לא אני / משתתף חדש' button tell the server?
+- Reference: there is no such button; Q7 added it.
+- Rule: 8 matches only participants with a heartbeat in the last 30 seconds, and 7 drops a matched player who has not seen their turn within 45 seconds.
+- Proposal: no. The button deletes the token in this browser only. A forgotten waiting participant stays in the pool until their last heartbeat is 30 seconds old, so a match in that time is possible; their partner then waits up to 45 seconds for rule 7, and that interaction does not count toward the partner's quota. It needs a session left waiting by someone else on a shared computer, which the resume bar is there to catch.
+- If yes: a new participant route drops a waiting participant as `left_while_waiting` when the button is pressed. An entering participant keeps their row, so the researcher can still release them (Q23).
 
 ### Decided without asking
 
@@ -2522,3 +2560,8 @@ These points were settled without a question. Say so if any should change.
 - Stage 2, experiment form: the first window opens tomorrow at 10:00 Israel time, and each added window a day after the previous one at the same time. Moving a window's join opening moves its join close to 15 minutes later and keeps the gap to its session end; moving the join close keeps that gap. A window with participants shows how many joined and cannot be deleted.
 - Stage 2, screens: the status page shows the windows and the join link, and its monitor and export answer "not built yet" until stage 5. The Base44 load panel (429 errors) is gone: the port has no platform rate limit to count. The participant screens call `api.participant`, which answers "not built yet" until stages 3-4, and the join page shows that message. The game editor, which carries the rich-text editor, loads on demand, so the join page never downloads it. React Router runs with its two v7 future flags.
 - Stage 2, tooling: `pnpm dev` runs the API and Vite together. `eslint-plugin-react` is not added, because its peer range stops at ESLint 9; `react-hooks/rules-of-hooks` and typescript-eslint's unused-variable rule cover the screens. The end-to-end suite inserts participants through `POST /__e2e/participant` on the local dev server, which exists only with `E2E_TEST_HOOKS=1` on an in-memory PGlite, outside `/api` and `server/routes.ts`.
+- Stage 3, join: the route answers in this order: closed, outside the window, identifier already joined, full. A participant who has already joined learns that before the cap is checked. The join page and the join route also need `PARTICIPANT_TOKEN_SECRET`, so the whole participant group fails closed together.
+- Stage 3, cap: a waiting participant whom rule 9 has already ended counts as dropped before the sweep writes it, so the count never depends on when the sweep last ran (Q14). A join drops nobody itself.
+- Stage 3, lobby: a call that finds no live candidate writes the heartbeat under the caller's own row lock, without the experiment's lock; only a call that may match takes it (see "Matching").
+- Stage 3, screens: the game screen is a phase of `/join/:experimentId`, as in the reference, with no URL of its own; a refresh returns to it through the session. A token the server refuses is deleted, and its message shows above the identifier form. The forget button shows on a resumed session and on the final screens, not right after a join. The masked identifier shows the first character and '…' for up to 5 characters, otherwise the first two, '…' and the last two.
+- Stage 3, release: `POST /api/admin/experiments/:id/participants/release` names the participant by identifier, normalised as at join, and deletes the row. It answers 404 `participant_not_found` for an unknown identifier and 409 `release_refused` for anyone but an entering participant with no quiz attempt (Q23). The client method is `admin.releaseParticipant(id, identifier)`.

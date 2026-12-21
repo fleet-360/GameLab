@@ -1,6 +1,8 @@
+import type { Rng } from '../../src/engine/index.js';
 import type { AdminEnvName, AdminSession } from '../auth.js';
 import type { Db } from '../db/index.js';
 import type { EnvName } from '../env.js';
+import type { ParticipantAuth, ParticipantEnvName } from '../participant-auth.js';
 
 /** What a handler gets from the request; it validates the parts it uses. */
 export interface RequestInput {
@@ -41,3 +43,15 @@ export interface AdminDeps extends HandlerDeps<AdminEnvName> {
 }
 
 export type AdminHandler = (input: RequestInput, deps: AdminDeps) => Promise<HandlerResult>;
+
+/**
+ * A participant route's handler. The pipeline has already checked the token's signature, that its
+ * participant still exists in its experiment and that it has not expired (server/participant-auth.ts),
+ * before reading the body. rng is the random source for draws (matching).
+ */
+export interface ParticipantDeps extends HandlerDeps<ParticipantEnvName> {
+  readonly participant: ParticipantAuth;
+  readonly rng: Rng;
+}
+
+export type ParticipantHandler = (input: RequestInput, deps: ParticipantDeps) => Promise<HandlerResult>;

@@ -1,13 +1,16 @@
 /**
  * The request pipeline behind every api/ file (and the local dev server): match the route, check
- * the variables it needs, check the session of an admin route, parse the body, open the Db (an
- * admin route opened it for the session), run the handler, write JSON, and end the Db before
- * returning (CLAUDE.md). Uses only Web-standard Request and Response.
+ * the variables it needs, check the session of an admin route or the token of a participant
+ * route, parse the body, open the Db (a checked route opened it already), run the handler, write
+ * JSON, and end the Db before returning (CLAUDE.md). Uses only Web-standard Request and Response.
  */
+import type { Rng } from '../src/engine/index.js';
 import { readAdminSession, type AdminSession } from './auth.js';
 import type { ClosableDb } from './db/index.js';
 import { MisconfiguredError, readEnv, type EnvSource } from './env.js';
 import { errorBody, errorForLog, type ErrorCode } from './errors.js';
+import { readParticipantAuth, type ParticipantAuth } from './participant-auth.js';
+import { cryptoRng } from './random.js';
 import { matchRoute, routes as defaultRoutes, type Route, type RouteGroup } from './routes.js';
 
 export interface ApiOptions {
@@ -19,6 +22,8 @@ export interface ApiOptions {
   readonly openDb: (env: EnvSource) => ClosableDb;
   /** The route table; tests pass their own. */
   readonly routes?: readonly Route[];
+  /** The random source handlers draw from; tests pass a seeded one. Defaults to the system's. */
+  readonly rng?: Rng;
 }
 
 /** Larger JSON bodies are refused; game definitions are the largest and stay far below it. */
@@ -109,16 +114,26 @@ export async function handleApiRequest(request: Request, options: ApiOptions): P
   let db: ClosableDb | undefined;
   try {
     const env = readEnv(options.env, route.env);
-    // The session comes before the body: without one, an admin route answers 401 whatever it sent.
+    // The session or token comes before the body: without a valid one, the route answers 401
+    // whatever it sent.
     let session: AdminSession | null = null;
+    let participant: ParticipantAuth | null = null;
     if (route.auth === 'admin') {
       db = options.openDb(options.env);
       session = await readAdminSession(request.headers, db, env);
       if (!session) return errorResponse(401, 'unauthorized');
+    } else if (route.auth === 'participant') {
+      db = options.openDb(options.env);
+      // participantRoute declares PARTICIPANT_TOKEN_SECRET, so readEnv has checked it.
+      const found = await readParticipantAuth(request.headers, db, env);
+      if (found === 'expired') return errorResponse(401, 'token_expired');
+      if (!found) return errorResponse(401, 'token_invalid');
+      participant = found;
     }
     const body = await readBody(request);
     db ??= options.openDb(options.env);
-    const result = await route.run({ params, query: url.searchParams, body, headers: request.headers }, db, env, session);
+    const input = { params, query: url.searchParams, body, headers: request.headers };
+    const result = await route.run(input, db, env, { session, participant, rng: options.rng ?? cryptoRng });
     return jsonResponse(result.status, result.body, result.headers);
   } catch (error) {
     if (error instanceof RequestError) return errorResponse(error.status, error.code);

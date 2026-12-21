@@ -36,6 +36,12 @@ export interface SchemaTestDb {
   db: ClosableDb;
   /** Runs one statement outside the Db interface, for checks that need the column names. */
   raw<R = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<RawResult<R>>;
+  /**
+   * Another Db on the same database, as one request opens it: on Postgres a connection of its
+   * own, so simultaneous requests really run at once; on PGlite, which has one connection, they
+   * take turns. Its end() leaves the database open.
+   */
+  open(): ClosableDb;
   close(): Promise<void>;
 }
 
@@ -56,8 +62,20 @@ export async function createSchemaTestDb(): Promise<SchemaTestDb> {
       const { rows, fields } = await t.pg.query<R>(sql, params);
       return { rows, fields };
     },
+    open: () => pgliteDb(t.pg),
     close: () => t.close(),
   };
+}
+
+/** A pool of one connection to the database at url, with the Db's type parsers. */
+function testPool(url: string): pg.Pool {
+  // pg's Pool has the API the Neon driver copies, so the Neon Db runs over it unchanged, with the
+  // same type parsers, over plain TCP instead of a WebSocket.
+  const pool = new pg.Pool({ connectionString: url, max: 1, types: { getTypeParser } });
+  pool.on('error', (error) => {
+    console.error('test database: an idle connection failed:', error.message);
+  });
+  return pool;
 }
 
 async function createPostgresTestDb(url: string): Promise<SchemaTestDb> {
@@ -67,16 +85,7 @@ async function createPostgresTestDb(url: string): Promise<SchemaTestDb> {
     withServer(url, (client) => client.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`));
   const target = new URL(url);
   target.pathname = `/${name}`;
-  // pg's Pool has the API the Neon driver copies, so the Neon Db runs over it unchanged, with the
-  // same type parsers, over plain TCP instead of a WebSocket.
-  const pool = new pg.Pool({
-    connectionString: target.href,
-    max: 1,
-    types: { getTypeParser },
-  });
-  pool.on('error', (error) => {
-    console.error('test database: an idle connection failed:', error.message);
-  });
+  const pool = testPool(target.href);
   const db = neonDb(pool as unknown as NeonPool);
   try {
     await migrate(db, await loadMigrations());
@@ -92,6 +101,7 @@ async function createPostgresTestDb(url: string): Promise<SchemaTestDb> {
       const { rows, fields } = await pool.query(sql, params);
       return { rows: rows as R[], fields };
     },
+    open: () => neonDb(testPool(target.href) as unknown as NeonPool),
     async close(): Promise<void> {
       await db.end();
       await drop();

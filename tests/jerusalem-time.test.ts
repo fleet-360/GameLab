@@ -3,6 +3,7 @@ import {
   addDays,
   addMinutes,
   formatJerusalem,
+  formatJerusalemTime,
   fromJerusalemInput,
   minutesBetween,
   offsetMinutes,
@@ -52,5 +53,11 @@ describe('Israel time for window inputs', () => {
 
   it('formats an instant for people, in Israel time', () => {
     expect(formatJerusalem('2027-01-10T08:00:00Z')).toContain('10:00');
+  });
+
+  it('formats the time of day with seconds, in Israel time, as the waiting screen shows it', () => {
+    expect(formatJerusalemTime('2027-01-10T08:00:05Z')).toBe('10:00:05');
+    // Summer time, past midnight in Israel.
+    expect(formatJerusalemTime('2027-07-10T21:30:00Z')).toBe('00:30:00');
   });
 });

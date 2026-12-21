@@ -132,7 +132,7 @@ Tables: `games`, `comprehension_questions`, `experiments`, `participation_window
 ## Deployment notes
 
 - The Vercel project's Root Directory is the repo root, not `reference/base44` (which Vercel suggests on import).
-- `vercel.json` builds the frontend with the Vite preset into `dist`, sends `/api/admin/*` to `api/admin.ts`, and sends every other non-API path to `index.html`, so deep links load. Stage 3 adds the same rewrite for `/api/participant/*`. A function reached through a rewrite should still see the original path in `request.url`; check this on the first preview deployment. `tests/deploy.test.ts` checks the rewrites against `server/routes.ts`.
+- `vercel.json` builds the frontend with the Vite preset into `dist`, sends `/api/admin/*` to `api/admin.ts` and `/api/participant/*` to `api/participant.ts`, and sends every other non-API path to `index.html`, so deep links load. A function reached through a rewrite should still see the original path in `request.url`; check this on the first preview deployment. `tests/deploy.test.ts` checks the rewrites against `server/routes.ts`.
 - `maxDuration` is 30 s, well above the database budget (5 s to connect, `statement_timeout` 10 s, `lock_timeout` 5 s), so a slow request ends in a database error and a JSON answer rather than Vercel's timeout. Keep that margin when changing either.
 - `.vercelignore` keeps secrets, data, docs, tests and the reference out of every upload. Entries for root folders start with `/`, because an unanchored `db/` would also drop `server/db/`; `tests/deploy.test.ts` checks the file against the repo.
 - The team is on Vercel Hobby: cron jobs may run at most once a day, so correctness must never depend on `/api/sweep`, and a deployment may hold at most 12 functions.

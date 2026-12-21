@@ -124,6 +124,18 @@ export async function readNow(tx: Queryable): Promise<Date> {
   return now;
 }
 
+/**
+ * The SQLSTATE and constraint name of a database error, the same on Neon and PGlite; undefined
+ * for anything else.
+ */
+export function databaseError(error: unknown): { code: string | undefined; constraint: string | undefined } {
+  const fields = typeof error === 'object' && error !== null ? (error as { code?: unknown; constraint?: unknown }) : {};
+  return {
+    code: typeof fields.code === 'string' ? fields.code : undefined,
+    constraint: typeof fields.constraint === 'string' ? fields.constraint : undefined,
+  };
+}
+
 /** Thrown when a Db or a transaction handle is used in a way that would escape the transaction. */
 export class TransactionMisuseError extends Error {
   override name = 'TransactionMisuseError';

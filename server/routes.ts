@@ -4,6 +4,7 @@
  * (scripts/dev-api.ts) serves all of them. The full route table planned for stages 2 to 5 is in
  * docs/port-map.md, "Route table".
  */
+import type { Rng } from '../src/engine/index.js';
 import { ADMIN_ENV, type AdminSession } from './auth.js';
 import type { Db } from './db/index.js';
 import type { EnvName } from './env.js';
@@ -26,14 +27,28 @@ import {
   submitGame,
   updateGame,
 } from './handlers/admin-games.js';
+import { releaseParticipant } from './handlers/admin-participants.js';
 import { health } from './handlers/health.js';
-import type { AdminHandler, Handler, HandlerResult, RequestInput } from './handlers/types.js';
+import { join, participantSession, publicExperiment, submitQuiz } from './handlers/participant-entry.js';
+import { lobby } from './handlers/participant-lobby.js';
+import type { AdminHandler, Handler, HandlerResult, ParticipantHandler, RequestInput } from './handlers/types.js';
+import { PARTICIPANT_ENV, type ParticipantAuth } from './participant-auth.js';
 
 export const ROUTE_GROUPS = ['health', 'sweep', 'admin', 'participant'] as const;
 export type RouteGroup = (typeof ROUTE_GROUPS)[number];
 
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type HttpMethod = (typeof HTTP_METHODS)[number];
+
+/** What the pipeline found before the handler runs. */
+export interface RouteContext {
+  /** An admin route's session (rule 15). */
+  readonly session: AdminSession | null;
+  /** A participant route's caller, from the token. */
+  readonly participant: ParticipantAuth | null;
+  /** The random source for draws; tests inject a seeded one. */
+  readonly rng: Rng;
+}
 
 export interface Route {
   readonly method: HttpMethod;
@@ -44,15 +59,16 @@ export interface Route {
   readonly env: readonly EnvName[];
   /**
    * admin: the pipeline checks the session cookie and its row after the variables and before the
-   * body, and answers 401 without a valid session (rule 15).
+   * body, and answers 401 without a valid session (rule 15). participant: it checks the bearer
+   * token the same way, and answers 401 token_invalid or token_expired (Q7).
    */
-  readonly auth: 'none' | 'admin';
+  readonly auth: 'none' | 'admin' | 'participant';
   readonly segments: readonly string[];
   readonly run: (
     input: RequestInput,
     db: Db,
     env: Readonly<Record<string, string>>,
-    session: AdminSession | null,
+    context: RouteContext,
   ) => Promise<HandlerResult>;
 }
 
@@ -101,9 +117,24 @@ export function adminRoute(method: HttpMethod, path: string, handler: AdminHandl
     ...place(method, path),
     env: ADMIN_ENV,
     auth: 'admin',
-    run: (input, db, values, session) => {
+    run: (input, db, values, { session }) => {
       if (!session) throw new Error(`${method} ${path} ran without an admin session`);
       return handler(input, { db, env: values, session });
+    },
+  };
+}
+
+/** Defines a participant route: it needs PARTICIPANT_TOKEN_SECRET, and a valid token (Q7). */
+export function participantRoute(method: HttpMethod, path: string, handler: ParticipantHandler): Route {
+  return {
+    method,
+    path,
+    ...place(method, path),
+    env: PARTICIPANT_ENV,
+    auth: 'participant',
+    run: (input, db, values, { participant, rng }) => {
+      if (!participant) throw new Error(`${method} ${path} ran without a participant token`);
+      return handler(input, { db, env: values, participant, rng });
     },
   };
 }
@@ -128,6 +159,15 @@ export const routes: readonly Route[] = [
   adminRoute('GET', '/api/admin/experiments/:id', getExperiment),
   adminRoute('PUT', '/api/admin/experiments/:id', updateExperiment),
   adminRoute('PATCH', '/api/admin/experiments/:id/status', setExperimentStatus),
+  // Q23: frees the identifier of a participant who has not answered the quiz (stage 3).
+  adminRoute('POST', '/api/admin/experiments/:id/participants/release', releaseParticipant),
+  // Participant entry and matching (stage 3). Every participant route needs
+  // PARTICIPANT_TOKEN_SECRET, and fails closed without it, even those that run before a token exists.
+  route('GET', '/api/participant/experiments/:id', PARTICIPANT_ENV, publicExperiment),
+  route('POST', '/api/participant/join', PARTICIPANT_ENV, join),
+  participantRoute('GET', '/api/participant/session', participantSession),
+  participantRoute('POST', '/api/participant/quiz', submitQuiz),
+  participantRoute('POST', '/api/participant/lobby', lobby),
 ];
 
 export type RouteMatch =
