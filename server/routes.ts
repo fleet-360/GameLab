@@ -27,6 +27,7 @@ import {
   submitGame,
   updateGame,
 } from './handlers/admin-games.js';
+import { releaseParticipant } from './handlers/admin-participants.js';
 import { health } from './handlers/health.js';
 import { join, participantSession, publicExperiment, submitQuiz } from './handlers/participant-entry.js';
 import { lobby } from './handlers/participant-lobby.js';
@@ -158,6 +159,8 @@ export const routes: readonly Route[] = [
   adminRoute('GET', '/api/admin/experiments/:id', getExperiment),
   adminRoute('PUT', '/api/admin/experiments/:id', updateExperiment),
   adminRoute('PATCH', '/api/admin/experiments/:id/status', setExperimentStatus),
+  // Q23: frees the identifier of a participant who has not answered the quiz (stage 3).
+  adminRoute('POST', '/api/admin/experiments/:id/participants/release', releaseParticipant),
   // Participant entry and matching (stage 3). Every participant route needs
   // PARTICIPANT_TOKEN_SECRET, and fails closed without it, even those that run before a token exists.
   route('GET', '/api/participant/experiments/:id', PARTICIPANT_ENV, publicExperiment),

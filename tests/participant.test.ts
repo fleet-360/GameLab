@@ -1,6 +1,6 @@
 // Participant entry and matching through the real pipeline, on PGlite (stage 3): the join page,
 // join (rules 12 and 16, Q14, Q15, Q24), the token (Q7), the session, the comprehension check
-// (rule 10, Q18), the lobby (rules 8 and 9, Q3, Q21, Q30) and the waiting sweep.
+// (rule 10, Q18), the lobby (rules 8 and 9, Q3, Q21, Q30), the waiting sweep and Q23's release.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pgliteDb } from '../server/db/pglite.js';
 import { participantToken } from '../server/participant-auth.js';
@@ -8,6 +8,7 @@ import { maskIdentifier } from '../server/participants.js';
 import { routes } from '../server/routes.js';
 import { claimSweep, sweepExperiment } from '../server/sweep.js';
 import type { Rng } from '../src/engine/index.js';
+import { AdminClient, randomAdminEnv } from './helpers/admin.js';
 import { createTestDb, type TestDb } from './helpers/db.js';
 import {
   createExperimentFixture,
@@ -596,5 +597,48 @@ describe('the waiting sweep (rule 9, CLAUDE.md "Sweep")', () => {
     const [after] = await rows<{ updated_at: Date; swept_at: Date | null }>('SELECT updated_at, swept_at FROM experiments WHERE id = $1', [x.id]);
     expect(after?.updated_at).toEqual(before?.updated_at);
     expect(after?.swept_at).toBeInstanceOf(Date);
+  });
+});
+
+describe('releasing an identifier (POST /api/admin/experiments/:id/participants/release, Q23)', () => {
+  let admin: AdminClient;
+  beforeAll(async () => {
+    admin = new AdminClient(t, randomAdminEnv());
+    await admin.login();
+  });
+  const release = (id: string, identifier: unknown) => admin.post(`/api/admin/experiments/${id}/participants/release`, { identifier });
+
+  it('frees an entering participant who has not answered, so the identifier can join again', async () => {
+    const x = await fixture();
+    const p = client();
+    await p.join(x.id, 'free-me');
+    const reply = await release(x.id, ' FREE-ME ');
+    expect(reply.status).toBe(200);
+    expect(reply.body).toEqual({ released: { identifier: 'free-me' } });
+    expect((await p.session()).body.code).toBe('token_invalid');
+    expect((await client().join(x.id, 'free-me')).status).toBe(201);
+  });
+
+  it('refuses anyone who has answered the quiz', async () => {
+    const x = await fixture();
+    const failed = client();
+    await failed.join(x.id, 'answered');
+    await failed.quiz(FAIL);
+    await waiting(x, 'waiting');
+    for (const identifier of ['answered', 'waiting']) {
+      const reply = await release(x.id, identifier);
+      expect([reply.status, reply.body.code]).toEqual([409, 'release_refused']);
+    }
+  });
+
+  it('answers 404, 400 and 401 where it should', async () => {
+    const x = await fixture();
+    expect((await release(x.id, 'nobody')).body.code).toBe('participant_not_found');
+    expect((await release('00000000-0000-4000-8000-000000000000', 'nobody')).body.code).toBe('experiment_not_found');
+    expect((await release('nope', 'nobody')).status).toBe(400);
+    expect((await release(x.id, 'a;b')).body.code).toBe('identifier_invalid');
+    expect((await release(x.id, 5)).body.code).toBe('invalid_input');
+    const stranger = new AdminClient(t, admin.env);
+    expect((await stranger.post(`/api/admin/experiments/${x.id}/participants/release`, { identifier: 'x' })).status).toBe(401);
   });
 });
