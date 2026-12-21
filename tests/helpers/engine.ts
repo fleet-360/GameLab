@@ -1,6 +1,5 @@
 // Fixtures for the engine tests: times, random sources, games and row ids.
-import type { ViewGame } from '../../src/engine/index.js';
-import type { Rng } from '../../src/engine/types.js';
+import type { GameRules, Rng } from '../../src/engine/types.js';
 
 /** The tests' time origin: the moment the interaction starts. */
 export const T0 = Date.parse('2026-03-01T10:00:00.000Z');
@@ -43,7 +42,7 @@ export const noRandom: Rng = () => {
 };
 
 /** A prisoner's dilemma. */
-export const PD: ViewGame = {
+export const PD: GameRules = {
   actions1: ['שיתוף', 'בגידה'],
   actions2: ['שיתוף', 'בגידה'],
   payoffs: [
@@ -52,15 +51,13 @@ export const PD: ViewGame = {
     { a1: 1, a2: 0, p1: 5, p2: 0 },
     { a1: 1, a2: 1, p1: 1, p2: 1 },
   ],
-  show_table: true,
 };
 
 /** 3 actions for role 1 and 4 for role 2, every cell different on each side: p1 = 10a1 + a2, p2 = -(a1 + 10a2). */
-export const ASYMMETRIC: ViewGame = {
+export const ASYMMETRIC: GameRules = {
   actions1: ['למעלה', 'באמצע', 'למטה'],
   actions2: ['צפון', 'דרום', 'מזרח', 'מערב'],
   payoffs: [0, 1, 2].flatMap((a1) => [0, 1, 2, 3].map((a2) => ({ a1, a2, p1: 10 * a1 + a2, p2: -(a1 + 10 * a2) }))),
-  show_table: true,
 };
 
 export const IDS = {

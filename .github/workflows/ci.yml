@@ -57,7 +57,7 @@ jobs:
     # every PGlite test and still fail there.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:18-alpine
@@ -90,3 +90,8 @@ jobs:
       # Each test file creates its own databases, applies db/migrations with the runner, runs the
       # schema tests and drops them.
       - run: pnpm test:postgres
+
+      # A short run of the simulation harness (tests/simulation): one class each of 2, 7 and 20
+      # bots plays a whole experiment through the HTTP API, on a database of its own, and every
+      # event, row and reply is checked against the engine.
+      - run: pnpm simulate --bots 2,7,20 --runs 1 --parallel 3 --max-minutes 10

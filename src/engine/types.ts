@@ -145,7 +145,3 @@ export interface GameRules {
   payoffs: readonly PayoffRow[];
 }
 
-/** The game fields the per-player view needs: the rules and games.show_table. */
-export interface ViewGame extends GameRules {
-  show_table: boolean;
-}

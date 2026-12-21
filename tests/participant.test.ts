@@ -6,6 +6,7 @@ import { pgliteDb } from '../server/db/pglite.js';
 import { participantToken } from '../server/participant-auth.js';
 import { maskIdentifier } from '../server/participants.js';
 import { routes } from '../server/routes.js';
+import { cryptoRng } from '../server/random.js';
 import { claimSweep, sweepExperiment } from '../server/sweep.js';
 import type { Rng } from '../src/engine/index.js';
 import { AdminClient, randomAdminEnv } from './helpers/admin.js';
@@ -74,8 +75,14 @@ async function waiting(x: ExperimentFixture, identifier: string, rng?: Rng): Pro
 describe('every participant route but the join page and the join checks the token on the server', () => {
   const tokenRoutes = routes.filter((route) => route.group === 'participant' && route.auth === 'participant');
 
-  it('covers the session, quiz and lobby, and every participant route needs the secret', () => {
-    expect(tokenRoutes.map((route) => route.path).sort()).toEqual(['/api/participant/lobby', '/api/participant/quiz', '/api/participant/session']);
+  it('covers the session, quiz, lobby, state and action, and every participant route needs the secret', () => {
+    expect(tokenRoutes.map((route) => route.path).sort()).toEqual([
+      '/api/participant/action',
+      '/api/participant/lobby',
+      '/api/participant/quiz',
+      '/api/participant/session',
+      '/api/participant/state',
+    ]);
     for (const route of routes.filter((r) => r.group === 'participant')) expect(route.env).toContain('PARTICIPANT_TOKEN_SECRET');
   });
 
@@ -288,8 +295,12 @@ describe('the participant token (Q7)', () => {
     const token = p.token ?? '';
     const id = (await participantRow(x.id, 'owner')).id;
     const other = await fixture();
+    // The last character's lowest bit is padding: decoded, this is the same signature, spelled otherwise.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const respelled = alphabet[alphabet.indexOf(token.slice(-1)) ^ 1] ?? '';
     const forged = [
-      `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`,
+      `${token.slice(0, -1)}${token.endsWith('A') ? 'E' : 'A'}`,
+      `${token.slice(0, -1)}${respelled}`,
       participantToken({ id, experimentId: x.id }, new Date(), randomParticipantEnv()),
       participantToken({ id, experimentId: other.id }, new Date(), env),
       token.replace('v1.', 'v2.'),
@@ -583,11 +594,11 @@ describe('the waiting sweep (rule 9, CLAUDE.md "Sweep")', () => {
     await entering.join(x.id, 'entering');
     await silence(x.id, 'quiet', 301);
     await silence(x.id, 'entering', 3600);
-    expect(await sweepExperiment(t.db, x.id)).toEqual({ claimed: true, dropped: 1 });
+    expect(await sweepExperiment(t.db, x.id, cryptoRng)).toEqual({ claimed: true, interactions: 0, dropped: 1 });
     expect((await participantRow(x.id, 'quiet')).status).toBe('dropped');
     expect((await participantRow(x.id, 'fresh')).status).toBe('waiting');
     expect((await participantRow(x.id, 'entering')).status).toBe('entering');
-    expect(await sweepExperiment(t.db, x.id)).toEqual({ claimed: false, dropped: 0 });
+    expect(await sweepExperiment(t.db, x.id, cryptoRng)).toEqual({ claimed: false, interactions: 0, dropped: 0 });
   });
 
   it('does not touch the updated_at of the experiment', async () => {

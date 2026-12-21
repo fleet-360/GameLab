@@ -25,6 +25,7 @@ interface VercelConfig {
   readonly outputDirectory: unknown;
   readonly functions: unknown;
   readonly rewrites: readonly Rewrite[];
+  readonly crons: ReadonlyArray<{ readonly path: string; readonly schedule: string }>;
 }
 
 const readConfig = async () => JSON.parse(await readFile(new URL('vercel.json', root), 'utf8')) as VercelConfig;
@@ -81,6 +82,19 @@ describe('vercel.json', () => {
       expect(toPage.test(path), path).toBe(false);
       expect(toParticipant.test(path), path).toBe(false);
     }
+  });
+});
+
+describe('vercel.json crons', () => {
+  it('calls the sweep route once a day, which Hobby allows; correctness never depends on it', async () => {
+    const { crons, rewrites } = await readConfig();
+    expect(crons).toEqual([{ path: '/api/sweep', schedule: '0 3 * * *' }]);
+    const sweep = routes.find((r) => r.path === '/api/sweep');
+    expect([sweep?.method, sweep?.group, sweep?.env]).toEqual(['GET', 'sweep', ['CRON_SECRET']]);
+    // Served by api/sweep.ts itself: no rewrite catches the path.
+    for (const rewrite of rewrites) expect(sourcePattern(rewrite.source).test('/api/sweep'), rewrite.source).toBe(false);
+    // Minute and hour are fixed numbers: one run a day (Hobby rejects more frequent crons).
+    for (const { schedule } of crons) expect(schedule).toMatch(/^\d{1,2} \d{1,2} \* \* \*$/);
   });
 });
 

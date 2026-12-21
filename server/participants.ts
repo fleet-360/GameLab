@@ -116,6 +116,8 @@ interface ProgressRow {
   interaction_number: number | null;
   interaction_is_test: boolean | null;
   payment_amount: string | null;
+  payment_number: number | null;
+  payment_is_test: boolean | null;
 }
 
 interface SessionRow extends ProgressRow {
@@ -139,12 +141,16 @@ const PROGRESS_COLUMNS = `
   i.id AS interaction_id,
   CASE WHEN i.participant1_id = p.id THEN i.participant1_interaction_number ELSE i.participant2_interaction_number END
     AS interaction_number,
-  CASE WHEN i.participant1_id = p.id THEN i.participant1_is_test ELSE i.participant2_is_test END AS interaction_is_test`;
+  CASE WHEN i.participant1_id = p.id THEN i.participant1_is_test ELSE i.participant2_is_test END AS interaction_is_test,
+  CASE WHEN pi.participant1_id = p.id THEN pi.participant1_interaction_number ELSE pi.participant2_interaction_number END
+    AS payment_number,
+  CASE WHEN pi.participant1_id = p.id THEN pi.participant1_is_test ELSE pi.participant2_is_test END AS payment_is_test`;
 
 const PROGRESS_FROM = `
   FROM participants p
   JOIN experiments x ON x.id = p.experiment_id
-  LEFT JOIN interactions i ON i.id = p.last_interaction_id AND p.status = 'playing'`;
+  LEFT JOIN interactions i ON i.id = p.last_interaction_id AND p.status = 'playing'
+  LEFT JOIN interactions pi ON pi.id = p.payment_interaction_id`;
 
 function toProgress(row: ProgressRow): ParticipantProgress {
   return {
@@ -158,7 +164,10 @@ function toProgress(row: ProgressRow): ParticipantProgress {
       row.interaction_id === null
         ? null
         : { id: row.interaction_id, number: row.interaction_number ?? 0, isTest: row.interaction_is_test === true },
-    payment: row.status === 'done' && row.payment_amount !== null ? { amount: row.payment_amount } : null,
+    payment:
+      row.status === 'done' && row.payment_amount !== null
+        ? { amount: row.payment_amount, interactionNumber: row.payment_number ?? 0, isTest: row.payment_is_test === true }
+        : null,
   };
 }
 

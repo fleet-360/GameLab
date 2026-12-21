@@ -31,6 +31,8 @@ import { releaseParticipant } from './handlers/admin-participants.js';
 import { health } from './handlers/health.js';
 import { join, participantSession, publicExperiment, submitQuiz } from './handlers/participant-entry.js';
 import { lobby } from './handlers/participant-lobby.js';
+import { gameAction, gameState } from './handlers/participant-play.js';
+import { CRON_ENV, cronSweep } from './handlers/sweep.js';
 import type { AdminHandler, Handler, HandlerResult, ParticipantHandler, RequestInput } from './handlers/types.js';
 import { PARTICIPANT_ENV, type ParticipantAuth } from './participant-auth.js';
 
@@ -105,7 +107,7 @@ export function route<const N extends EnvName = never>(
     ...place(method, path),
     env,
     auth: 'none',
-    run: (input, db, values) => handler(input, { db, env: values }),
+    run: (input, db, values, { rng }) => handler(input, { db, env: values, rng }),
   };
 }
 
@@ -117,9 +119,9 @@ export function adminRoute(method: HttpMethod, path: string, handler: AdminHandl
     ...place(method, path),
     env: ADMIN_ENV,
     auth: 'admin',
-    run: (input, db, values, { session }) => {
+    run: (input, db, values, { session, rng }) => {
       if (!session) throw new Error(`${method} ${path} ran without an admin session`);
-      return handler(input, { db, env: values, session });
+      return handler(input, { db, env: values, session, rng });
     },
   };
 }
@@ -168,6 +170,11 @@ export const routes: readonly Route[] = [
   participantRoute('GET', '/api/participant/session', participantSession),
   participantRoute('POST', '/api/participant/quiz', submitQuiz),
   participantRoute('POST', '/api/participant/lobby', lobby),
+  // Live play (stage 4), in the same function as the rest of the participant traffic.
+  participantRoute('POST', '/api/participant/state', gameState),
+  participantRoute('POST', '/api/participant/action', gameAction),
+  // The scheduled sweep (stage 4): CRON_SECRET as a bearer token, failing closed without it.
+  route('GET', '/api/sweep', CRON_ENV, cronSweep),
 ];
 
 export type RouteMatch =

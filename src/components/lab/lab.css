@@ -93,3 +93,13 @@
 .window-meta{display:block;font-size:10px;color:#9da58f;margin-top:4px}
 .participant-resume{max-width:680px;width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#edf3e8;border:1px solid #e1e9d9;color:#5c6f50;border-radius:8px;padding:10px 16px;margin-bottom:14px;font-size:12px}
 .participant-resume button{background:none;border:0;padding:0;color:#2f6b4f;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}
+/* Stage 4: the game screen. Locked decision buttons look locked (rule 13), the payoff table marks
+   the current pair of actions, the notes under the buttons, and the paid interaction. */
+.participant-shell button:disabled{opacity:.55;cursor:not-allowed}
+.participant-shell .game-action-btn:disabled:hover,.participant-shell .keep-btn:disabled:hover{border-color:#dfe8d4;background:#fff}
+.participant-shell .game-action-btn.current:disabled:hover{border-color:#396c45;background:#eaf3e8}
+.payoff-table tr.current-pair td{background:#e3efdb;color:#294936;font-weight:600}
+.choice-note{margin-top:14px;justify-content:center;align-items:center;font-size:12px}
+.game-status-line{margin-top:16px;font-size:11px;color:#8b928a;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.payment-box .payment-source{margin:12px 0 0}
+.lobby-waiting .warning-note{text-align:right}

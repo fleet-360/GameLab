@@ -6,11 +6,12 @@ import { formatJerusalemTime } from '@/lib/jerusalem-time';
  * The waiting screen. Each lobby call is the participant's heartbeat and may match them (rule 8),
  * so it polls every 1.5 seconds, one request at a time (the next is scheduled when the reply
  * arrives), and at once when the tab becomes visible again. It hands any status but waiting to
- * the page: "playing" moves both matched players on, whichever of them triggered the match.
+ * the page: "playing" moves both matched players on, whichever of them triggered the match. After
+ * an interaction was cut short, the page passes a notice that says why (Q17).
  */
 const POLL_MS = 1500;
 
-export default function ParticipantLobby({ token, progress, onChange, onResync, onUnauthorized }) {
+export default function ParticipantLobby({ token, progress, notice, onChange, onResync, onUnauthorized }) {
   const [pooled, setPooled] = useState(null);
   const [updatedAt, setUpdatedAt] = useState(null);
   const [completed, setCompleted] = useState(progress.completedInteractions);
@@ -68,6 +69,7 @@ export default function ParticipantLobby({ token, progress, onChange, onResync, 
   }, [token]);
 
   return <div className="lobby-waiting">
+    {notice && <div className="warning-note" role="status" data-testid="lobby-notice">{notice}</div>}
     <div className="waiting-spinner" />
     <h2>ממתינים לשידוך</h2>
     <p>אנו מחפשים שחקן נוסף לאינטראקציה הבאה שלכם.</p>

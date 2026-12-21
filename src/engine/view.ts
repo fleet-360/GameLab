@@ -6,7 +6,7 @@
  */
 import { actionsOf, payoffOf, payoffTable, type PayoffTableRow } from './game.js';
 import { type InteractionState, otherRole, SIDE } from './state.js';
-import type { EndReason, GameRules, InteractionStatus, Mode, Phase, Role, ViewGame } from './types.js';
+import type { EndReason, GameRules, InteractionStatus, Mode, Phase, Role } from './types.js';
 
 /** A player as the viewer sees them. */
 export type Whose = 'me' | 'other';
@@ -37,8 +37,11 @@ export interface PlayerView {
   isTest: boolean;
   /** Action labels: the viewer's own and the other player's. */
   actions: { mine: readonly string[]; other: readonly string[] };
-  /** The payoff table from the viewer's point of view, when the game shows it. */
-  payoffTable: PayoffTableRow[] | null;
+  /**
+   * The full payoff table from the viewer's point of view, always (spec section 8). games.show_table
+   * only adds it to the instructions page (spec section 3).
+   */
+  payoffTable: PayoffTableRow[];
   myAction: number | null;
   /** Both players have chosen: the other's action and both players' points are shown from now on. */
   revealed: boolean;
@@ -55,7 +58,7 @@ export interface PlayerView {
   countdown: { whose: Whose; deadline: string } | null;
 }
 
-export function playerView(s: InteractionState, role: Role, game: ViewGame, now: Date): PlayerView {
+export function playerView(s: InteractionState, role: Role, game: GameRules, now: Date): PlayerView {
   const mine = SIDE[role];
   const theirs = SIDE[otherRole(role)];
   const whose = (r: Role | null): Whose | null => (r === null ? null : r === role ? 'me' : 'other');
@@ -77,7 +80,7 @@ export function playerView(s: InteractionState, role: Role, game: ViewGame, now:
     interactionNumber: s[mine.number],
     isTest: s[mine.isTest],
     actions: { mine: actionsOf(game, role), other: actionsOf(game, otherRole(role)) },
-    payoffTable: game.show_table ? payoffTable(game, role) : null,
+    payoffTable: payoffTable(game, role),
     myAction,
     revealed,
     otherAction: revealed ? s[theirs.current] : null,
