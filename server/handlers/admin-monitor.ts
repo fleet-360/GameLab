@@ -3,7 +3,10 @@
  * status and reason, live participants, the cap's use (rule 16, Q14), interactions by status and
  * those in progress, each window's state, and the participants still entering with whether one
  * may be released (Q23). It runs the lazy sweep first, so due timeouts and drops are counted.
- * Counts come from GROUP BY queries with no cap; every figure is read in one transaction.
+ * Counts come from GROUP BY queries with no cap. Every figure is read in one read-only REPEATABLE
+ * READ transaction, so all of them come from one snapshot: under the default READ COMMITTED each
+ * query would see its own, and a game ending between two of them would make the count of games in
+ * progress and their list disagree.
  */
 import { countsTowardCap, LIVE_WINDOW_MS } from '../../src/engine/index.js';
 import type {
@@ -174,6 +177,8 @@ export const experimentMonitor: AdminHandler = async (input, { db, rng }) => {
   if (found.rowCount === 0) return failure(404, 'experiment_not_found');
   await sweepExperiment(db, id, rng);
   return db.transaction(async (tx): Promise<HandlerResult> => {
+    // Before the first query, which takes the snapshot (the Db's SET LOCAL statements take none).
+    await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
     const now = await readNow(tx);
     const experiment = (
       await tx.query<ExperimentRow>('SELECT participant_cap, swept_at FROM experiments WHERE id = $1', [id])
