@@ -14,7 +14,7 @@ export const EXPECTED_COLUMNS = {
   'participants.csv': [
     'participant_id', 'experiment_id', 'experiment_title', 'identifier', 'window_index', 'quiz_attempts',
     'quiz_passed', 'status', 'completed_interactions', 'payment_interaction_id', 'payment_amount',
-    'excluded_reason', 'reason', 'last_seen_at', 'created_date',
+    'excluded_reason', 'reason', 'last_seen_at', 'created_date', 'game_id', 'game_title',
   ],
   'interactions.csv': [
     'interaction_id', 'experiment_id', 'interaction_number', 'is_test', 'status', 'mode', 'window_index',
@@ -22,12 +22,13 @@ export const EXPECTED_COLUMNS = {
     'first_mover', 'initial_action1_index', 'initial_action1', 'initial_action2_index', 'initial_action2',
     'final_action1_index', 'final_action1', 'final_action2_index', 'final_action2', 'final_payoff1',
     'final_payoff2', 'change_count', 'started_at', 'ended_at', 'end_reason', 'participant1_interaction_number',
-    'participant1_is_test', 'participant2_interaction_number', 'participant2_is_test',
+    'participant1_is_test', 'participant2_interaction_number', 'participant2_is_test', 'game_id', 'game_title',
   ],
   'events.csv': [
     'event_id', 'interaction_id', 'interaction_number', 'experiment_id', 'participant_id',
     'participant_identifier', 'event_type', 'action_index', 'action_label', 'is_timeout', 'seen_at',
-    'decision_ms', 'sequence', 'timestamp', 'participant_interaction_number', 'participant_is_test',
+    'decision_ms', 'sequence', 'timestamp', 'participant_interaction_number', 'participant_is_test', 'game_id',
+    'game_title',
   ],
 } as const;
 
@@ -89,6 +90,9 @@ export interface Spec13Item {
 export interface Spec13Context {
   experimentId: string;
   experimentTitle: string;
+  /** The experiment's game: every row of every file names it (spec section 13, Q42). */
+  gameId: string;
+  gameTitle: string;
   /** Shekels per point, as stored. */
   conversion: string;
   /**
@@ -139,10 +143,15 @@ export function checkSpec13(files: ExportFiles, context: Spec13Context): Spec13I
     return participants.length;
   });
 
-  // 2: the game and experiment ids. The files carry the experiment, which fixes its one game (Q42).
-  item(2, ['participants.experiment_id', 'participants.experiment_title', 'interactions.experiment_id', 'events.experiment_id'], (fail) => {
+  // 2: the game and experiment ids, on every row of every file (Q42).
+  item(2, [
+    'participants.experiment_id', 'participants.experiment_title', 'interactions.experiment_id', 'events.experiment_id',
+    'participants.game_id', 'participants.game_title', 'interactions.game_id', 'interactions.game_title', 'events.game_id', 'events.game_title',
+  ], (fail) => {
     for (const row of [...participants, ...interactions, ...events]) {
       if (row.experiment_id !== context.experimentId) fail(`a row has experiment_id ${row.experiment_id}`);
+      if (row.game_id !== context.gameId) fail(`a row has game_id ${row.game_id}`);
+      if (unguard(row.game_title ?? '') !== context.gameTitle) fail(`a row has game_title ${row.game_title}`);
     }
     for (const p of participants) if (unguard(p.experiment_title ?? '') !== context.experimentTitle) fail(`participant ${p.participant_id}: experiment_title ${p.experiment_title}`);
     return participants.length + interactions.length + events.length;

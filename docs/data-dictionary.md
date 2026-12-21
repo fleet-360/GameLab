@@ -81,6 +81,8 @@ One row per participant who joined the experiment, whatever happened to them.
 | reason | Why they were excluded or dropped | `excluded_reason`, else `drop_reason` | any reason code; empty for `entering`, `waiting`, `playing` and `done` |
 | last_seen_at | Their last contact with the server that counted as a heartbeat (a join, a page load, the check, a lobby or game call). It is cleared when an interaction sends them back to the pool, so it is empty until their next call (Q21) | `participants.last_seen_at` | time, or empty |
 | created_date | When they joined | `participants.created_at` | time |
+| game_id | The game the experiment runs (spec section 13). An experiment runs one approved game, which cannot change once approved | `experiments.game_id` | uuid; the same in every row |
+| game_title | The game's title | `games.title` | text, formula-guarded; the same in every row |
 
 ## interactions.csv
 
@@ -119,6 +121,8 @@ One row per interaction (one game between two participants), whatever its status
 | participant1_is_test | Whether this is player 1's test interaction (their last) or a learning one | `interactions.participant1_is_test` | `test`, `learning` |
 | participant2_interaction_number | Player 2's own number | `interactions.participant2_interaction_number` | 1 or more |
 | participant2_is_test | Player 2's own flag | `interactions.participant2_is_test` | `test`, `learning` |
+| game_id | The game the experiment runs (spec section 13). An experiment runs one approved game, which cannot change once approved | `experiments.game_id` | uuid; the same in every row |
+| game_title | The game's title | `games.title` | text, formula-guarded; the same in every row |
 
 ## events.csv
 
@@ -142,6 +146,8 @@ One row per event, every step of every interaction in order. Events are never ch
 | timestamp | When it happened. For a timeout or a dropout, the moment the limit passed, even when the system applied it later | `events.occurred_at` | time |
 | participant_interaction_number | The acting participant's own interaction number, which differs from interaction_number for the further-along player of a pair at different stages (Q4) | that participant's side of the interaction | 1 or more; empty for `start`, `phase` and `end` |
 | participant_is_test | The acting participant's own flag | that participant's side | `test`, `learning`; empty for `start`, `phase` and `end` |
+| game_id | The game the experiment runs (spec section 13). An experiment runs one approved game, which cannot change once approved | `experiments.game_id` | uuid; the same in every row |
+| game_title | The game's title | `games.title` | text, formula-guarded; the same in every row |
 
 Decision events are `initial_choice`, `change`, `keep`, `timeout`, `timeout_second_chance` and `timeout_excluded`.
 
@@ -164,4 +170,4 @@ Decision events are `initial_choice`, `change`, `keep`, `timeout`, `timeout_seco
 - **The paid interaction.** payment_interaction_id points to a row of interactions.csv. The amount is that row's final payoff for the participant's side times the experiment's conversion rate (not in the files; see the experiment's settings).
 - **A game step by step.** The rows of events.csv with its interaction_id, in sequence order.
 - **Choice versus timeout.** A `keep` with is_timeout `false` is an active decision not to change. A `timeout` with is_timeout `true` means the deadline passed without one.
-- **Game and experiment.** Each experiment runs exactly one approved game, which cannot change once approved, so experiment_id identifies the game too. The files carry no game column (Q42).
+- **Game and experiment.** Each experiment runs exactly one approved game, which cannot change once approved. Every row of every file ends with that game's game_id and game_title (Q42), so rows from several experiments can be grouped by game.

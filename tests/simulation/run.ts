@@ -151,7 +151,7 @@ export async function simulate(options: RunOptions): Promise<RunSummary> {
       { length: options.bots },
       (_, i) => new Bot(server.url, experiment.id, identifier(i), { correct, wrong }, behaviour, seeded(options.seed * 1000 + i + 1)),
     );
-    const context = { experimentId: experiment.id, experimentTitle: experiment.title, conversion: experiment.conversion };
+    const context = { experimentId: experiment.id, experimentTitle: experiment.title, gameId, gameTitle: game.title, conversion: experiment.conversion };
     const researcherProblems: string[] = [];
     const checks: ResearcherChecks = { downloads: 0, monitors: 0, spec13: [] };
     // The class joins over a few seconds.

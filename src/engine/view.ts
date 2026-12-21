@@ -5,6 +5,7 @@
  * actions and both players' current points (Q19). No participant ids, no game answers.
  */
 import { actionsOf, payoffOf, payoffTable, type PayoffTableRow } from './game.js';
+import { keepPassesTurn } from './interaction.js';
 import { type InteractionState, otherRole, SIDE } from './state.js';
 import type { EndReason, GameRules, InteractionStatus, Mode, Phase, Role } from './types.js';
 
@@ -51,6 +52,14 @@ export interface PlayerView {
   firstMover: Whose | null;
   /** Whose turn it is, in the turn phase (rule 13). */
   turn: Whose | null;
+  /**
+   * In the turn phase, what a keep (or a timeout) by the turn holder leads to (rule 1): 'pass' gives
+   * the other player a chance, 'end' ends the interaction. After a change the turn always passes.
+   * The screens say so under the buttons and in the waiting bar.
+   */
+  afterKeep: 'pass' | 'end' | null;
+  /** A completed reactive interaction: whose keep or turn timeout ended it. Null otherwise. */
+  endedBy: Whose | null;
   changeCount: number;
   /** The viewer's own pending decision. */
   myDecision: PendingDecisionView | null;
@@ -87,6 +96,9 @@ export function playerView(s: InteractionState, role: Role, game: GameRules, now
     points: revealed ? pointsOf(s, role, game) : null,
     firstMover: whose(s.first_mover),
     turn: inProgress && s.phase === 'turn' ? whose(s.current_turn) : null,
+    afterKeep: inProgress && s.phase === 'turn' && s.current_turn !== null ? (keepPassesTurn(s, s.current_turn) ? 'pass' : 'end') : null,
+    // complete() leaves current_turn on the player whose keep or timeout ended the turn phase.
+    endedBy: s.status === 'completed' && s.mode === 'reactive' ? whose(s.current_turn) : null,
     changeCount: s.change_count,
     myDecision: opened
       ? {

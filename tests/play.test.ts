@@ -329,7 +329,10 @@ describe('the payment (rule 11)', () => {
     second.role[2].draws = [0.9, 0.0, 0.1];
     const end = await initial(second, 2, 0); // 5 points for role 1, 0 for role 2
     expect(end.body).toMatchObject({ status: 'done', completedInteractions: 2, totalInteractions: 2 });
-    expect(end.body.payment).toEqual({ amount: '0.00', interactionNumber: 2, isTest: true });
+    // Role 2 chose C against B: what the final screen shows, from the paid interaction.
+    expect(end.body.payment).toEqual({
+      amount: '0.00', interactionNumber: 2, isTest: true, myAction: 'C', otherAction: 'B', points: '0', conversion: '0.5',
+    });
 
     // Role 1 of the test interaction is paid for the learning one: 3 points x 0.5.
     expect(await participant(x, second.name[1])).toMatchObject({
@@ -345,7 +348,10 @@ describe('the payment (rule 11)', () => {
       payment_amount: '0.00',
     });
     const session = await second.role[1].session();
-    expect(session.body.payment).toEqual({ amount: '1.50', interactionNumber: 1, isTest: false });
+    expect(session.body.payment).toMatchObject({ amount: '1.50', interactionNumber: 1, isTest: false, points: '3', conversion: '0.5' });
+    // Both chose their first action in the learning interaction, whichever role this participant had there.
+    const paid = session.body.payment;
+    expect([paid?.myAction, paid?.otherAction].sort()).toEqual(['A', 'C']);
   });
 });
 

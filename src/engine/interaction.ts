@@ -327,11 +327,17 @@ function decideTurn(
 }
 
 /**
- * After a keep or a turn timeout (rule 1): before any change, a keep by the first mover passes the
- * turn (T8); any other keep ends the interaction (T9).
+ * Rule 1: whether a keep (or a turn timeout) by this player passes the turn rather than ending the
+ * interaction. Before any change, the first mover's keep gives the other player a chance (T8); any
+ * other keep ends it (T9). The view tells the turn holder which (PlayerView.afterKeep).
  */
+export function keepPassesTurn(s: Pick<InteractionState, 'change_count' | 'first_mover'>, role: Role): boolean {
+  return s.change_count === 0 && role === s.first_mover;
+}
+
+/** After a keep or a turn timeout (rule 1): passes the turn or ends the interaction (keepPassesTurn). */
 function passOrComplete(s: InteractionState, role: Role, at: number, now: number, game: GameRules, out: Output): void {
-  if (s.change_count === 0 && role === s.first_mover) passTurn(s, role, at, now, out);
+  if (keepPassesTurn(s, role)) passTurn(s, role, at, now, out);
   else complete(s, at, now, game, out);
 }
 

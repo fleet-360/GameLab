@@ -9,6 +9,7 @@ import { adminPassword, apiClient, approvedGame, signIn } from './helpers.js';
 
 const LABEL = 'מספר סטודנט';
 const TITLE = 'ניסוי מעקב';
+const GAME_TITLE = 'Monitor game';
 const PLAYERS = ['נועם', '-7'] as const;
 const ENTERING = 'ממתין-לשחרור';
 
@@ -25,7 +26,7 @@ async function toLobby(page: Page, id: string, identifier: string): Promise<void
   await page.getByRole('button', { name: 'מעבר לבדיקת הבנה' }).click();
   await page.getByRole('radio', { name: 'a', exact: true }).check();
   await page.getByRole('button', { name: 'בדיקת התשובות' }).click();
-  await expect(page.getByRole('heading', { name: 'ממתינים לשידוך' }).or(page.getByTestId('game-screen'))).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'מחפשים לך שותף למשחק' }).or(page.getByTestId('game-screen'))).toBeVisible();
 }
 
 async function adminPage(browser: Browser, baseURL: string | undefined): Promise<Page> {
@@ -50,7 +51,7 @@ test('the status page follows a live game, releases an entering participant and 
   test.setTimeout(120_000);
   const api = await apiClient(playwright, baseURL, '203.0.113.50');
   await signIn(api);
-  const gameId = await approvedGame(api, 'Monitor game');
+  const gameId = await approvedGame(api, GAME_TITLE);
   const now = Date.now();
   const created = await api.post('/api/admin/experiments', {
     data: {
@@ -96,7 +97,10 @@ test('the status page follows a live game, releases an entering participant and 
   await expect(admin.getByText(/מתעדכן כל 5 שניות · עודכן/)).toBeVisible();
 
   // Both choose; the page shows the turn without a reload, on its 5 s refresh.
-  for (const page of players) await page.locator('.game-action-btn').first().click();
+  for (const page of players) {
+    await page.locator('.pt-choice').first().click();
+    await page.getByRole('button', { name: 'זו הבחירה שלי' }).click();
+  }
   await expect(active).toContainText(/תור שחקן [12]/, { timeout: 12_000 });
 
   // The release button, after the confirmation (Q23).
@@ -129,6 +133,8 @@ test('the status page follows a live game, releases an entering participant and 
   const participants = files['participants.csv'] ?? [];
   expect(participants.map((p) => p.identifier).sort()).toEqual([guarded(PLAYERS[1]), PLAYERS[0], ENTERING].sort());
   expect(participants.every((p) => p.experiment_title === TITLE)).toBe(true);
+  // Every row of every file names the experiment's game (Q42).
+  for (const rows of Object.values(files)) expect(rows.every((row) => row.game_id === gameId && row.game_title === GAME_TITLE)).toBe(true);
   expect(participants.filter((p) => p.status === 'playing')).toHaveLength(2);
   const [interaction] = files['interactions.csv'] ?? [];
   expect(files['interactions.csv']).toHaveLength(1);

@@ -91,6 +91,46 @@ describe('whose turn it is (rule 13)', () => {
     expect(view(play, 1, sec(5))).toMatchObject({ turn: 'me', myDecision: { phase: 'turn', secondChance: false } });
   });
 
+  it('says what a keep leads to: a chance for the other player only before any change, from the first mover (rule 1)', () => {
+    const play = new Play();
+    play.poll(1, 0);
+    expect(view(play, 1, sec(1)).afterKeep).toBeNull();
+    reveal(play, 2);
+    // Both players see the same answer: it is about the turn holder's keep.
+    expect(view(play, 2, sec(3)).afterKeep).toBe('pass');
+    expect(view(play, 1, sec(3)).afterKeep).toBe('pass');
+    play.keep(2, sec(4));
+    expect(view(play, 1, sec(5)).afterKeep).toBe('end');
+    expect(view(play, 2, sec(5)).afterKeep).toBe('end');
+
+    const changed = new Play();
+    reveal(changed, 1, 1, 0);
+    changed.poll(1, sec(3));
+    changed.change(1, 0, sec(4));
+    expect(view(changed, 2, sec(5))).toMatchObject({ turn: 'me', afterKeep: 'end' });
+    changed.poll(2, sec(5));
+    changed.change(2, 1, sec(6));
+    expect(view(changed, 1, sec(7))).toMatchObject({ turn: 'me', afterKeep: 'end' });
+  });
+
+  it('names whose keep ended a reactive interaction, and nobody in one-shot mode', () => {
+    const play = new Play();
+    reveal(play, 2, 0, 1);
+    play.keep(2, sec(3));
+    expect(view(play, 1, sec(3)).endedBy).toBeNull();
+    play.poll(1, sec(4));
+    play.keep(1, sec(5));
+    expect(view(play, 1, sec(6))).toMatchObject({ status: 'completed', endedBy: 'me', afterKeep: null });
+    expect(view(play, 2, sec(6)).endedBy).toBe('other');
+
+    const single = new Play({ mode: 'single' });
+    single.poll(1, 0);
+    single.poll(2, 0);
+    single.choose(1, 0, sec(1));
+    single.choose(2, 1, sec(2));
+    expect(view(single, 1, sec(3))).toMatchObject({ status: 'completed', endedBy: null });
+  });
+
   it('has no turn in the initial phase', () => {
     const play = new Play();
     play.poll(1, 0);
@@ -196,10 +236,12 @@ describe('what the view carries', () => {
     expect(Object.keys(view(play, 2, sec(3))).sort()).toEqual(
       [
         'actions',
+        'afterKeep',
         'changeCount',
         'countdown',
         'decisionSeconds',
         'endReason',
+        'endedBy',
         'firstMover',
         'interactionId',
         'interactionNumber',

@@ -111,3 +111,15 @@
 .monitor-player{font-size:11px;color:#5d6d64}.monitor-player b{color:var(--ink);font-weight:600}.monitor-turn{color:#17665a}.monitor-turn b{color:#17665a}
 .btn-small{padding:6px 10px;font-size:11px}
 .export-links{display:flex;gap:10px;flex-wrap:wrap}.export-file{font-size:10px;opacity:.75}
+/* The participant preview: the live participant screens in a phone-sized frame (PreviewFlow). */
+.preview-participant{display:flex;flex-direction:column;gap:14px}
+.preview-screens{display:flex;flex-wrap:wrap;gap:6px}
+.preview-screens button{border:1px solid #dfe6d8;background:#fff;color:#3d5a3a;border-radius:99px;padding:6px 11px;font:500 12px 'Heebo',sans-serif;cursor:pointer}
+.preview-screens button.selected{background:#17665a;border-color:#17665a;color:#fff}
+.preview-stepper{display:flex;align-items:center;justify-content:center;gap:12px;font-size:13px;color:#46604a}
+.preview-stepper button{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;border:1px solid #dfe6d8;background:#fff;cursor:pointer}
+.preview-phone{width:100%;max-width:400px;margin:0 auto;border:10px solid #1f2430;border-radius:38px;overflow:hidden auto;height:min(760px,70vh);background:#f6f7fb}
+.preview-phone > .pt{min-height:100%;border-radius:0}
+/* The participant screens keep their own button styles inside the admin dialog: exactly what participants see. */
+.game-preview-dialog .pt button:disabled{opacity:1;cursor:default}
+.game-preview-dialog .pt button{transition:transform .08s ease,box-shadow .08s ease}

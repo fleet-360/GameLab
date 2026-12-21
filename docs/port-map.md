@@ -411,7 +411,7 @@ event_type keeps its names. 'match' is dropped because nothing writes it.
 - **Port.** Three admin routes: `GET /api/admin/experiments/:id/export/{participants|interactions|events}.csv`. Each route checks the admin cookie, runs the lazy sweep so that due timeouts and dropouts appear, then streams one file. The CSV code lives in `server/export`. Built in stage 5; [`docs/data-dictionary.md`](data-dictionary.md) is the researcher's description of every column and its values.
 - **Streaming.** A handler may return `stream`, an async iterable of text chunks (`server/handlers/types.ts`). `server/http.ts` then hands the request's `Db` to the stream, which ends it when the last chunk is read, when a chunk fails, or when the client cancels. A failure after the status was sent errors the body, so the client sees a broken transfer, never a file that looks complete. Rows are read in keyset pages of 1000, each its own query, so no transaction stays open while the client reads. The key is the sort order below; its time is passed back as Postgres text and cast to `timestamptz`, so microseconds are kept. Every row that existed when the download began appears once; the three files are separate downloads, so taken during a session they can differ by a few seconds of play.
 - **Reference.** One exportData call builds all three files as strings (`base44/functions/exportData/entry.ts:16-31`). The browser then saves them (`src/pages/ExperimentStatus.jsx:28-38`).
-- **Columns.** Names and order follow CLAUDE.md. They match the reference builders, plus four new columns at the end of interactions.csv and two at the end of events.csv (Q4). Draft queries for all three files, run on PGlite against the migrations, return exactly these columns in this order. The "Port source" column below comes from those queries.
+- **Columns.** Names and order follow CLAUDE.md. They match the reference builders, plus four new columns at the end of interactions.csv and two at the end of events.csv (Q4), and then game_id and game_title at the end of all three files (Q42). Draft queries for all three files, run on PGlite against the migrations, return exactly these columns in this order. The "Port source" column below comes from those queries.
 - **Rows.** Each file covers the whole experiment, whatever the status of each row, as in the reference (`base44/functions/exportData/entry.ts:17-19`).
 
 ### participants.csv
@@ -435,6 +435,8 @@ The reference builder is buildParticipantsCsv (`base44/shared/gameLogic.ts:155-1
 | reason | `coalesce(excluded_reason, drop_reason)` | excluded_reason; otherwise the reason on the participant's disconnect event, 'dropout' if that event has none (`base44/shared/gameLogic.ts:158-162`, `:176`) | read from the record, not from events; 'dropout' cannot occur |
 | last_seen_at | `participants.last_seen_at` | `p.last_seen_at`, empty if missing (`base44/shared/gameLogic.ts:179`) | the participant's last heartbeat (see "## Server: functions and shared logic"). As in the reference, it is cleared when an interaction returns the participant to the pool, so it stays empty until their next lobby or session call (Q21). The reference stored lobby polls only, at most every 15 seconds (`base44/functions/lobbyJoin/entry.ts:121-126`, `base44/shared/matchmaking.ts:10`, `base44/shared/roundLogic.ts:252`, `:298`, `:447`) |
 | created_date | `participants.created_at` | Base44's `p.created_date`, empty if missing (`base44/shared/gameLogic.ts:180`) | ISO 8601 UTC with milliseconds; the format of the reference value is unknown from the export |
+| game_id | `experiments.game_id` | none | new (Q42): the experiment's game, on every row |
+| game_title | `games.title` | none | new (Q42): the game's title, formula-guarded |
 
 ### interactions.csv
 
@@ -473,6 +475,8 @@ The reference builder is buildSummaryCsv (`base44/shared/gameLogic.ts:91-125`), 
 | participant1_is_test | `interactions.participant1_is_test` | none | new: participant 1's own test flag |
 | participant2_interaction_number | `interactions.participant2_interaction_number` | none | new: participant 2's own number |
 | participant2_is_test | `interactions.participant2_is_test` | none | new: participant 2's own test flag |
+| game_id | `experiments.game_id` | none | new (Q42): the experiment's game, on every row |
+| game_title | `games.title` | none | new (Q42): the game's title, formula-guarded |
 
 When partners are at different stages, interaction_number and is_test keep the reference's pair-level meaning. The four new columns give each side's own number and flag.
 
@@ -498,6 +502,8 @@ The reference builder is buildEventsCsv (`base44/shared/gameLogic.ts:127-153`).
 | timestamp | `events.occurred_at` | `ev.timestamp` (`base44/shared/gameLogic.ts:149`) | none; for a timeout it is still the moment the deadline passed (`base44/shared/roundLogic.ts:411`, `:438`, `:468`) |
 | participant_interaction_number | `interactions.participant1_interaction_number` or `participant2_interaction_number`, from the side that `events.participant_id` names; empty when it is null | none | new (Q4, stage 1): the event participant's own number, which differs from interaction_number for the further-along player of a mixed-stage pair; empty for start, phase and end |
 | participant_is_test | `interactions.participant1_is_test` or `participant2_is_test`, from the same side; empty when `events.participant_id` is null | none | new (Q4, stage 1): `test` or `learning`, the event participant's own flag; empty for start, phase and end |
+| game_id | `experiments.game_id` | none | new (Q42): the experiment's game, on every row |
+| game_title | `games.title` | none | new (Q42): the game's title, formula-guarded |
 
 How seen_at changes:
 
@@ -540,7 +546,7 @@ Missing values:
 
 Formula guard:
 
-- **Columns.** The free-text cells are experiment_title, identifier, participant1_identifier, participant2_identifier, participant_identifier and the five label columns (initial_action1, initial_action2, final_action1, final_action2, action_label). Ids, times and fixed codes such as status, mode, event_type and the reasons never start with a trigger character.
+- **Columns.** The free-text cells are experiment_title, game_title, identifier, participant1_identifier, participant2_identifier, participant_identifier and the five label columns (initial_action1, initial_action2, final_action1, final_action2, action_label). Ids, times and fixed codes such as status, mode, event_type and the reasons never start with a trigger character.
 - **Rule.** A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe. An identifier such as "-12" therefore appears as "'-12" in the file, so the researcher documentation states the rule.
 - **Identifiers.** An identifier cannot hold `;` or a control character (`participants_identifier_normalized`), so a spreadsheet that splits on semicolons cannot start a new cell, and dodge the guard, in the middle of one.
 
@@ -548,8 +554,8 @@ Formula guard:
 
 | Data | Never exported, in the reference or the port |
 |---|---|
-| Game (`games`, `comprehension_questions`) | everything except the action labels: title, description, payoffs, conversion, instructions, show_table, questions and their correct answers, review_note, is_example, status, and the implicit fields. Port-only: submitted_at, approved_at, position, correct_index, created_at, updated_at |
-| Experiment (`experiments`, `participation_windows`) | everything except the id and the title (window_index and mode reach the files through participants and interactions): game_id, game_title, game_snapshot, learning interactions, decision_seconds, conversion, identifier_label, window times, status. Port-only: participant_cap, swept_at, session_ends_at |
+| Game (`games`, `comprehension_questions`) | everything except the id, the title and the action labels: description, payoffs, conversion, instructions, show_table, questions and their correct answers, review_note, is_example, status, and the implicit fields. Port-only: submitted_at, approved_at, position, correct_index, created_at, updated_at |
+| Experiment (`experiments`, `participation_windows`) | everything except the id, the title and the game (window_index and mode reach the files through participants and interactions; game_id and the game's title through Q42's columns): the reference's game_title copy, game_snapshot, learning interactions, decision_seconds, conversion, identifier_label, window times, status. Port-only: participant_cap, swept_at, session_ends_at |
 | Participant (`participants`, `comprehension_attempts`) | identifier_label, quiz_results (the chosen answers), last_partner_id, last_interaction_id, updated_date. Port-only: window_id (exported as window_index), drop_reason (it appears only inside reason), updated_at, and the attempt rows (only their count and bool_or are exported) |
 | Interaction | signal_id, decision_seconds, learning_rounds, conversion, game_snapshot (except the labels), phase, second_chance, current_action1, current_action2, current_turn, turn_started_at, owner_seen_at, turn_deadline, initial_start1, initial_start2, initial_chance1, initial_chance2, p1_last_seen, p2_last_seen, state_version, event_seq, created_date, updated_date. In the port: phase, the current_* columns, every pN_ column, version, event_seq, decision_seconds, updated_at |
 | Event | metadata other than seen_at and decision_ms (reason reaches the files only through end_reason and reason), created_date. In the port: recorded_at, metadata |
@@ -2237,7 +2243,12 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q39 | The forget button tells the server nothing, so a forgotten waiting participant stays in the pool until their heartbeat is 30 s old? | 7, 8 | Yes |
 | Q40 | The new participant texts of stage 4: the other player's countdown, the last result's button, the paid interaction, and the refusal texts? | 6, 11, 13 | Yes |
 | Q41 | Give Preview deployments their own Neon branch now, as `CLAUDE.md` requires, instead of the hosted database? | none | Yes, before the load test; a dashboard change the researcher makes |
-| Q42 | The exports carry no game column: the experiment's id stands for its one game, as the data dictionary says? | export columns | Proposed: yes |
+| Q42 | The exports carry no game column: the experiment's id stands for its one game, as the data dictionary says? | export columns | No: game_id and game_title end every file (redesign) |
+| Q43 | The first-choice screen uses the orange "your turn" banner, not the mockup's green, so green stays for the primary button and progress? | 13 | Proposed: yes |
+| Q44 | The participant screens keep the mockups' singular copy, gendered with slashes ("את/ה", "תקבל/י") and "הוא" for the other player? | 13 | Proposed: yes |
+| Q45 | The result screen still moves on after 10 seconds (Q21), not the mockup's 8? | 13 | Proposed: yes |
+| Q46 | The redesign replaces Q40's texts: the countdown is a m:ss pill, the last result's button is "לסיכום הניסוי ({n})", and the paid interaction reads "אינטראקציית המבחן"? | 13 | Proposed: yes |
+| Q47 | The game screens' progress bar shows "N מתוך M" only; learning or test shows on the waiting and result screens? | 8, 13 | Proposed: yes |
 
 ### Q1: Initial decision never received
 
@@ -2597,6 +2608,37 @@ Should the files name the game?
 - Why it matters: a researcher who merges files from several experiments needs to know which game each row was played in.
 - Proposal: no new column. An experiment runs exactly one game, the game is approved before the experiment opens, an approved game cannot change, and the game is frozen once a participant has joined (Q6). So `experiment_id` identifies the game. `docs/data-dictionary.md` says so, and the export test checks item 2 of section 13 against `experiment_id`.
 - If no: add `game_id` and `game_title` at the end of each file (after the columns `CLAUDE.md` lists, as Q4 did), and update `CLAUDE.md`, the data dictionary and the tests.
+- Answer: no. Spec section 13 asks for the game's identifier in the data, so `game_id` and `game_title` are now the last two columns of all three files, on every row.
+
+### Q43: The first choice's colour
+
+- Today: the Choose mockup draws its banner green. The redesign brief gives green to the primary button and progress, and orange to the participant's turn.
+- Proposal: orange, with the orange tone of the screen: the first choice is the participant's decision, and one colour per state shows whose turn it is at a glance.
+- If no: the green banner of the mockup on the neutral background.
+
+### Q44: Gendered copy
+
+- Today: the mockups write to one participant in the singular, with slashes for gender ("את/ה", "תקבל/י", "הוגרלת לקבל ראשון/ה"), and call the other player "הוא". The stage 4 screens used the plural ("בחרו"), which needs no slashes. Fixed texts from the rules and settled questions (rule 13, Q17, Q18, rule 16) are unchanged and stay in the plural.
+- Proposal: keep the mockups' copy, as the brief asks.
+- If no: rewrite the new texts in the plural, and say "השחקן השני" for "הוא".
+
+### Q45: The result screen's pause
+
+- Today: the Result mockup says the next interaction starts after 8 seconds; Q21 settled 10.
+- Proposal: keep 10 seconds (`RESULT_SECONDS` in `src/pages/JoinExperiment.jsx`). The screen shows the remaining seconds either way.
+- If no: 8 seconds, and change Q21.
+
+### Q46: Q40's texts
+
+- Today: Q40 kept the stage 4 texts. The redesign follows the mockups: the countdown is a pill in m:ss (its accessible name keeps "נותרו {n} שניות" and "לשחקן השני נותרו {n} שניות"), the result buttons are "לאינטראקציה הבאה ({n})" and "לסיכום הניסוי ({n})", and the final screen names "אינטראקציית המבחן" or "אינטראקציית למידה". The final screen also shows the paid interaction's two choices and "{points} × {rate} ₪ לנקודה", from the participant's own interaction.
+- Proposal: yes, these replace Q40's texts.
+- If no: restore Q40's wording inside the new layout.
+
+### Q47: Learning or test during play
+
+- Today: the stage 4 game screen said "אינטראקציה N מתוך M · למידה". The mockups' progress bar says only "N מתוך M".
+- Proposal: follow the mockups. The waiting screen before each interaction says whether it is a learning interaction or the test, and the result screen says so again with how many are left.
+- If no: add "· למידה" or "· מבחן" after the progress label.
 
 ### Decided without asking
 
