@@ -54,7 +54,7 @@ type Plan = { kind: 'reply' } | { kind: 'touch'; pooled: number } | { kind: 'mat
 
 export const lobby: ParticipantHandler = async (_input, { db, participant, rng }) => {
   const experimentId = participant.experimentId;
-  await sweepExperiment(db, experimentId);
+  await sweepExperiment(db, experimentId, rng);
 
   // Without locks: is the caller waiting, and is anyone there to be matched with? Most polls find
   // nobody, and then only the caller's own row is locked, for the heartbeat.

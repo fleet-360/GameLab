@@ -14,10 +14,14 @@ export interface RequestInput {
   readonly headers: Headers;
 }
 
-/** What a handler gets from the server: the Db for this request and the variables it declared. */
+/**
+ * What a handler gets from the server: the Db for this request, the variables it declared, and
+ * the random source for draws (matching, the first mover, the payment); tests inject a seeded one.
+ */
 export interface HandlerDeps<N extends EnvName = never> {
   readonly db: Db;
   readonly env: Readonly<Record<N, string>>;
+  readonly rng: Rng;
 }
 
 export interface HandlerResult {
@@ -47,11 +51,10 @@ export type AdminHandler = (input: RequestInput, deps: AdminDeps) => Promise<Han
 /**
  * A participant route's handler. The pipeline has already checked the token's signature, that its
  * participant still exists in its experiment and that it has not expired (server/participant-auth.ts),
- * before reading the body. rng is the random source for draws (matching).
+ * before reading the body.
  */
 export interface ParticipantDeps extends HandlerDeps<ParticipantEnvName> {
   readonly participant: ParticipantAuth;
-  readonly rng: Rng;
 }
 
 export type ParticipantHandler = (input: RequestInput, deps: ParticipantDeps) => Promise<HandlerResult>;

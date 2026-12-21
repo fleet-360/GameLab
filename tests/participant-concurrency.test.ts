@@ -4,6 +4,7 @@
 // connection, they take turns, and the same checks still hold.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setExperimentStatus } from '../server/handlers/admin-experiments.js';
+import { cryptoRng } from '../server/random.js';
 import { randomAdminEnv } from './helpers/admin.js';
 import { createSchemaTestDb, type SchemaTestDb } from './helpers/db.js';
 import {
@@ -121,7 +122,7 @@ describe(`simultaneous requests (${process.env.TEST_POSTGRES_URL ? 'Postgres' : 
     // The handler itself, on a connection of its own: the pipeline's session check is tested elsewhere.
     const close = setExperimentStatus(
       { params: { id: x.id }, query: new URLSearchParams(), body: { status: 'closed' }, headers: new Headers() },
-      { db: t.open(), env: randomAdminEnv(), session: { id: 'test', expiresAt: new Date(Date.now() + 60_000) } },
+      { db: t.open(), env: randomAdminEnv(), session: { id: 'test', expiresAt: new Date(Date.now() + 60_000) }, rng: cryptoRng },
     );
     const joins = Array.from({ length: 8 }, (_, i) => client().join(x.id, `closing-${i}`));
     const [closed, ...replies] = await Promise.all([close, ...joins, ...players.map((p) => p.lobby())]);

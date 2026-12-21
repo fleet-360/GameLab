@@ -9,7 +9,9 @@ import { handleApiRequest } from '../../server/http.js';
 import type { ParticipantEnv } from '../../server/participant-auth.js';
 import type { Rng } from '../../src/engine/index.js';
 import type {
+  ActionBody,
   FieldProblem,
+  GameReply,
   JoinReply,
   JoinWindowInfo,
   LobbyReply,
@@ -30,7 +32,15 @@ export type ParticipantReplyBody = JoinReply &
   QuizReply &
   LobbyReply &
   ParticipantSession &
-  PublicExperiment & { error: string; code: string; fields: FieldProblem[]; nextWindow: JoinWindowInfo | null };
+  GameReply &
+  PublicExperiment & {
+    error: string;
+    code: string;
+    fields: FieldProblem[];
+    nextWindow: JoinWindowInfo | null;
+    /** A refused game action's current state. */
+    state: GameReply;
+  };
 
 export interface ParticipantReply {
   status: number;
@@ -79,6 +89,9 @@ export class ParticipantClient {
   session = (): Promise<ParticipantReply> => this.request('GET', '/api/participant/session');
   quiz = (answers: unknown): Promise<ParticipantReply> => this.request('POST', '/api/participant/quiz', { answers });
   lobby = (): Promise<ParticipantReply> => this.request('POST', '/api/participant/lobby');
+  state = (): Promise<ParticipantReply> => this.request('POST', '/api/participant/state');
+  action = (body: ActionBody | Record<string, unknown>): Promise<ParticipantReply> =>
+    this.request('POST', '/api/participant/action', body);
 }
 
 export interface ExperimentFixture {
@@ -91,6 +104,9 @@ export interface ExperimentFixture {
 export interface FixtureOptions {
   cap?: number;
   learning?: number;
+  mode?: 'reactive' | 'single';
+  /** 30 by default. */
+  decisionSeconds?: number;
   status?: 'planned' | 'active' | 'closed';
   /** [opens, closes, session ends] in minutes from now; the session ends 60 minutes after closing by default. */
   windows?: Array<readonly [number, number, number?]>;
@@ -126,9 +142,9 @@ export async function createExperimentFixture(db: Queryable, options: FixtureOpt
   await db.query(`UPDATE games SET status = 'approved', approved_at = now() WHERE id = $1`, [gameId]);
   const experiment = await db.query<{ id: string }>(
     `INSERT INTO experiments (game_id, title, learning_interactions, decision_seconds, mode, conversion, identifier_label, participant_cap)
-     VALUES ($1, 'Fixture class', $2, 30, 'reactive', 0.5, 'קוד משתתף', $3)
+     VALUES ($1, 'Fixture class', $2, $4, $5, 0.5, 'קוד משתתף', $3)
      RETURNING id`,
-    [gameId, options.learning ?? 2, options.cap ?? 60],
+    [gameId, options.learning ?? 2, options.cap ?? 60, options.decisionSeconds ?? 30, options.mode ?? 'reactive'],
   );
   const id = experiment.rows[0]?.id ?? '';
   if (options.status && options.status !== 'planned') {
@@ -146,4 +162,15 @@ export async function createExperimentFixture(db: Queryable, options: FixtureOpt
     windowIds.push(window.rows[0]?.id ?? '');
   }
   return { id, gameId, windowIds };
+}
+
+/**
+ * Moves every time of an interaction back by `seconds`, as if they had passed: how tests reach the
+ * deadlines and the 40 s and 45 s limits without waiting. Events keep their times.
+ */
+export async function rewindInteraction(db: Queryable, interactionId: string, seconds: number): Promise<void> {
+  const side = ['opened_at', 'seen_at', 'deadline', 'last_seen_at'];
+  const columns = ['started_at', ...side.map((c) => `p1_${c}`), ...side.map((c) => `p2_${c}`)];
+  const sets = columns.map((c) => `${c} = ${c} - make_interval(secs => $2::int)`).join(', ');
+  await db.query(`UPDATE interactions SET ${sets} WHERE id = $1`, [interactionId, seconds]);
 }

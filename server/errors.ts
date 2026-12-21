@@ -33,6 +33,16 @@ export const ERROR_TEXT = {
   token_expired: 'תוקף ההשתתפות שנשמרה בדפדפן הסתיים.',
   quiz_closed: 'בדיקת ההבנה אינה פתוחה עבורכם כעת.',
   quiz_not_passed: 'יש לעבור את בדיקת ההבנה לפני ההמתנה לשידוך.',
+  // Live play (stage 4). The action refusals are the engine's ActionError codes (ACTION_ERROR_STATUS);
+  // their 409 replies also carry the current state. Two keep the reference's wording (Q8).
+  no_interaction: 'עדיין לא שובצתם לאינטראקציה.',
+  ended: 'האינטראקציה כבר הסתיימה, והבחירה לא נקלטה.',
+  initial_already_chosen: 'הבחירה הראשונית כבר נקבעה ואינה ניתנת לשינוי',
+  not_your_turn: 'לא תורך כרגע',
+  stale_version: 'המצב השתנה לפני שהבחירה נקלטה. בדקו את המצב העדכני ובחרו שוב.',
+  stale_chance: 'הזמן לבחירה נגמר לפני שהיא נקלטה.',
+  not_seen: 'ההחלטה עוד לא הוצגה לכם. בדקו את המצב העדכני ובחרו שוב.',
+  invalid_action: 'הפעולה שנבחרה אינה חלק מהמשחק.',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_TEXT;

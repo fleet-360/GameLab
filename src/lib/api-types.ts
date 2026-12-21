@@ -4,8 +4,9 @@
  * "src/lib/api.ts"). Field names follow the schema (db/migrations); times are ISO 8601 in UTC.
  */
 import type { PayoffRow } from '../engine/types.js';
+import type { PlayerView } from '../engine/view.js';
 
-export type { PayoffRow };
+export type { PayoffRow, PlayerView };
 
 /** One problem with a field of a request body. field is a dotted path, such as "windows.1.join_opens_at". */
 export interface FieldProblem {
@@ -15,11 +16,15 @@ export interface FieldProblem {
   message: string;
 }
 
-/** Every error response: { error, code }, plus the failing fields for 400 invalid_input. */
+/**
+ * Every error response: { error, code }, plus the failing fields for 400 invalid_input, and for a
+ * refused game action the caller's current state (GameReply), which the screen shows at once.
+ */
 export interface ApiErrorBody {
   error: string;
   code: string;
   fields?: FieldProblem[];
+  state?: GameReply;
 }
 
 export interface AdminSessionInfo {
@@ -191,8 +196,11 @@ export interface ParticipantProgress {
   totalInteractions: number;
   /** While playing: the interaction, with the participant's own number and test flag (rule 8). */
   interaction: { id: string; number: number; isTest: boolean } | null;
-  /** Once done (rule 11). */
-  payment: { amount: string } | null;
+  /**
+   * Once done (rule 11): the amount, and the paid interaction by the participant's own number and
+   * test flag (rule 8), for the final screen.
+   */
+  payment: { amount: string; interactionNumber: number; isTest: boolean } | null;
 }
 
 /** GET /api/participant/session, and inside the join and quiz replies. */
@@ -221,6 +229,27 @@ export interface QuizReply {
 export interface LobbyReply extends ParticipantProgress {
   /** Live participants waiting in this experiment, the caller included; null when not counted. */
   pooled: number | null;
+}
+
+// Live play (stage 4).
+
+/**
+ * POST /api/participant/action. interactionId is the interaction the click was made on: one that is
+ * no longer the caller's current interaction gets 409 ended (port map, "gameAction"). version is the
+ * view's version (change and keep); chance is 2 when the view showed myDecision.secondChance.
+ */
+export type ActionBody =
+  | { interactionId: string; kind: 'initial'; actionIndex: number; chance: 1 | 2 }
+  | { interactionId: string; kind: 'change'; actionIndex: number; version: number }
+  | { interactionId: string; kind: 'keep'; version: number };
+
+/**
+ * POST /api/participant/state and /api/participant/action: the caller's own progress, with their
+ * own status and reason (a dropped or excluded player learns it here), and the view of their
+ * current or last interaction (src/engine/view.ts). serverNow is the time the view was built.
+ */
+export interface GameReply extends ParticipantProgress {
+  view: PlayerView;
 }
 
 /** POST /api/admin/experiments/:id/participants/release (Q23) */
