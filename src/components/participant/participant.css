@@ -1,0 +1,260 @@
+/*
+ * The participant screens (docs/design/participant). Phone first: one column, at most 480 px wide
+ * and centred on wider screens. Each state has its own colour so whose turn it is shows at a
+ * glance: the screen's tone sets the background and the tints of the progress track, the table and
+ * the muted text. Every text and background pair here is 4.5:1 or better.
+ */
+.pt {
+  --pt-bg: #f6f7fb;
+  --pt-card: #fff;
+  --pt-border: #e3e6ef;
+  --pt-text: #1f2430;
+  --pt-body: #4a5163;
+  --pt-muted: #5a6275;
+  --pt-green: #15875a;
+  --pt-green-shadow: #0e6542;
+  --pt-green-dark: #12603c;
+  --pt-green-soft: #e8f8f0;
+  --pt-green-glow: #ddf5ea;
+  --pt-orange: #ff9f1c;
+  --pt-orange-shadow: #d97b00;
+  --pt-orange-text: #2b1a00;
+  --pt-orange-points: #b35c00;
+  --pt-blue: #3f5fe0;
+  --pt-blue-shadow: #2b45b0;
+  --pt-blue-text: #3b4cb8;
+  --pt-grey: #eef0f6;
+  --pt-grey-text: #3b4257;
+  --pt-warn-bg: #fff6e5;
+  --pt-warn-border: #ffd98a;
+  --pt-warn-text: #6b4a00;
+  --pt-raised-shade: #d5d9e3;
+  /* Set by the tone. */
+  --pt-screen: var(--pt-bg);
+  --pt-track: var(--pt-border);
+  --pt-soft-text: var(--pt-muted);
+  --pt-line: var(--pt-border);
+  --pt-head: var(--pt-grey);
+  --pt-highlight: #ddf5ea;
+  --pt-mine-points: var(--pt-green-dark);
+  font-family: 'Heebo', sans-serif;
+  color: var(--pt-text);
+  background: var(--pt-screen);
+  min-height: 100vh;
+  min-height: 100dvh;
+  direction: rtl;
+}
+.pt[data-tone='mine'] {
+  --pt-screen: #fff8ec;
+  --pt-track: #f1e3c8;
+  --pt-soft-text: #6b5a3a;
+  --pt-line: #eadfc9;
+  --pt-head: #f7efe0;
+  --pt-highlight: #ffe3b8;
+  --pt-mine-points: var(--pt-orange-points);
+}
+.pt[data-tone='theirs'] {
+  --pt-screen: #eef1ff;
+  --pt-track: #d9dff7;
+  --pt-soft-text: #4a5380;
+  --pt-line: #d9dff7;
+  --pt-head: #e3e8fc;
+  --pt-highlight: #d6defe;
+}
+.pt.is-embedded { min-height: 0; border-radius: 24px; }
+.pt *, .pt *::before, .pt *::after { box-sizing: border-box; }
+.pt h1, .pt h2, .pt h3, .pt-heading { font-family: 'Rubik', sans-serif; font-weight: 800; margin: 0; }
+.pt p { margin: 0; }
+.pt b, .pt strong { font-weight: 700; }
+
+.pt-column {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  min-height: inherit;
+  padding: 20px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pt-spacer { flex: 1; }
+.pt-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; }
+.pt-lead { font-size: 17px; line-height: 1.5; color: var(--pt-body); }
+.pt-small { font-size: 13px; color: var(--pt-soft-text); text-align: center; }
+
+/* Progress over the participant's own interactions, and the countdown pill. */
+.pt-top { display: flex; align-items: center; gap: 12px; }
+.pt-progress { flex: 1; height: 14px; background: var(--pt-track); border-radius: 99px; overflow: hidden; }
+.pt-progress > span { display: block; height: 100%; background: var(--pt-green); border-radius: 99px; transition: width 0.4s ease; }
+.pt-progress-label { font: 700 14px 'Rubik', sans-serif; color: var(--pt-soft-text); white-space: nowrap; }
+.pt-progress-label.is-full { color: var(--pt-green-dark); }
+.pt-clock { display: inline-flex; align-items: center; gap: 6px; background: var(--pt-card); border: 2px solid var(--pt-border); border-radius: 99px; padding: 4px 12px; font: 700 16px 'Rubik', sans-serif; }
+.pt-clock.is-urgent { border-color: #c2410c; color: #9a3412; }
+
+/* Banners: one colour per state. */
+.pt-banner { border-radius: 22px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; }
+.pt-banner-text { display: flex; flex-direction: column; gap: 2px; }
+.pt-banner-title { font: 800 24px/1.2 'Rubik', sans-serif; }
+.pt-banner-sub { font-size: 15px; font-weight: 500; line-height: 1.4; }
+.pt-banner.is-choose { background: var(--pt-green); color: #fff; box-shadow: 0 5px 0 var(--pt-green-shadow); border-radius: 20px; }
+.pt-banner.is-mine { background: var(--pt-orange); color: var(--pt-orange-text); box-shadow: 0 5px 0 var(--pt-orange-shadow); }
+.pt-banner.is-mine .pt-banner-title { font-size: 26px; }
+.pt-banner.is-theirs { background: var(--pt-blue); color: #fff; box-shadow: 0 5px 0 var(--pt-blue-shadow); }
+.pt-banner.is-sent { background: var(--pt-grey); color: var(--pt-grey-text); border-radius: 20px; }
+.pt-dial { width: 60px; height: 60px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 800 18px 'Rubik', sans-serif; }
+.pt-dial.is-mine { background: #fff; color: var(--pt-orange-text); box-shadow: inset 0 0 0 5px var(--pt-orange-text); }
+.pt-dial.is-theirs { background: rgba(255, 255, 255, 0.18); gap: 5px; }
+
+/* Thinking dots: the other player is deciding. */
+.pt-dots { display: inline-flex; gap: 6px; align-items: center; }
+.pt-dots i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; animation: pt-dots 0.8s ease-in-out infinite alternate; }
+.pt-dots i:nth-child(2) { animation-delay: 0.27s; }
+.pt-dots i:nth-child(3) { animation-delay: 0.54s; }
+@keyframes pt-dots { from { opacity: 0.25; } to { opacity: 1; } }
+
+/* Notes. */
+.pt-note { background: var(--pt-card); border: 2px solid var(--pt-line); border-radius: 16px; padding: 12px 14px; font-size: 15px; line-height: 1.5; color: var(--pt-body); display: flex; align-items: center; gap: 10px; }
+.pt-note.is-warning { background: var(--pt-warn-bg); border-color: var(--pt-warn-border); color: var(--pt-warn-text); }
+.pt-note.is-grey { background: var(--pt-grey); border-color: transparent; font-size: 14px; }
+.pt-note.is-error { background: #fdecec; border-color: #f3b7b7; color: #8a1c1c; }
+.pt-note svg { flex: none; }
+
+/* The two players' current choices and points (Q19). */
+.pt-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.pt-player { background: var(--pt-card); border: 3px solid var(--pt-border); border-radius: 18px; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.pt-player.is-active-mine { border-color: var(--pt-orange); }
+.pt-player.is-active-theirs { border-color: var(--pt-blue); }
+.pt-player.is-final { border-color: var(--pt-green); }
+.pt-player.is-pending { border-style: dashed; border-color: #b7bdcc; }
+.pt-player-who { font-size: 13px; color: var(--pt-muted); }
+.pt-player-action { font: 800 18px 'Rubik', sans-serif; }
+.pt-player-points { font: 800 30px 'Rubik', sans-serif; }
+.pt-player-points small { font: 500 14px 'Heebo', sans-serif; }
+.pt-player-points.is-mine { color: var(--pt-mine-points); }
+.pt-player-points.is-other { color: var(--pt-blue-text); }
+.pt-player-locked { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--pt-muted); }
+.pt-avatar { width: 52px; height: 52px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font: 800 16px 'Rubik', sans-serif; }
+.pt-avatar.is-mine { background: var(--pt-green); }
+.pt-avatar.is-other { background: var(--pt-blue); }
+.pt-thinking { font-size: 13px; font-weight: 700; color: var(--pt-blue-text); }
+
+/* The payoff table from the player's point of view, current outcome highlighted (spec section 8). */
+.pt-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--pt-card); border: 2px solid var(--pt-line); border-radius: 16px; overflow: hidden; font-size: 13px; text-align: center; table-layout: fixed; }
+.pt-table th { background: var(--pt-head); color: var(--pt-body); font-weight: 700; padding: 7px 3px; line-height: 1.3; }
+.pt-table td { padding: 7px 3px; border-top: 1px solid var(--pt-line); overflow-wrap: anywhere; }
+.pt-table td.is-mine-points { font-weight: 700; }
+.pt-table tr[aria-current='true'] td { background: var(--pt-highlight); font-weight: 700; }
+
+/* Raised buttons: shown only when the participant can act. */
+.pt-button {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  width: 100%;
+  min-height: 58px;
+  border-radius: 18px;
+  padding: 8px 14px;
+  font: 800 19px/1.25 'Rubik', sans-serif;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+.pt-button.is-primary { background: var(--pt-green); color: #fff; box-shadow: 0 5px 0 var(--pt-green-shadow); }
+.pt-button.is-secondary { background: var(--pt-card); color: var(--pt-text); border: 3px solid var(--pt-raised-shade); box-shadow: 0 5px 0 var(--pt-raised-shade); }
+.pt-button-sub { font: 500 13px/1.4 'Heebo', sans-serif; }
+.pt-button:active:not(:disabled) { transform: translateY(5px); box-shadow: 0 0 0 transparent; }
+.pt-button:focus-visible, .pt-choice:focus-visible { outline: 3px solid var(--pt-blue); outline-offset: 3px; }
+.pt-button:disabled { cursor: default; background: var(--pt-border); color: var(--pt-muted); box-shadow: 0 5px 0 var(--pt-raised-shade); border-color: var(--pt-border); }
+.pt-action { display: flex; flex-direction: column; gap: 6px; }
+.pt-next { font-size: 13px; color: var(--pt-soft-text); text-align: center; }
+
+/* Choice cards: the first choice, and the other actions when changing with 3 or 4 actions. */
+.pt-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pt-choice {
+  appearance: none;
+  margin: 0;
+  min-height: 112px;
+  background: var(--pt-card);
+  border: 3px solid var(--pt-border);
+  border-radius: 20px;
+  box-shadow: 0 5px 0 var(--pt-raised-shade);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  font: 800 19px/1.25 'Rubik', sans-serif;
+  color: var(--pt-text);
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+.pt-choice.is-compact { min-height: 84px; }
+.pt-choice[aria-pressed='true'] { background: var(--pt-green-soft); border-color: var(--pt-green); box-shadow: 0 5px 0 var(--pt-green); color: var(--pt-green-dark); }
+.pt-choice:active:not(:disabled) { transform: translateY(5px); box-shadow: 0 0 0 transparent; }
+.pt-choice:disabled { cursor: default; opacity: 1; color: var(--pt-muted); }
+.pt-choice[aria-pressed='true']:disabled { color: var(--pt-green-dark); }
+.pt-choice-points { font: 500 13px/1.4 'Heebo', sans-serif; color: var(--pt-body); }
+
+/* Bars at the bottom when no click is needed, and while a choice is being sent (rule 13). */
+.pt-bar { width: 100%; min-height: 58px; border-radius: 18px; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 8px 14px; font: 700 16px/1.35 'Rubik', sans-serif; }
+.pt-bar.is-sent { background: var(--pt-border); color: var(--pt-muted); }
+.pt-bar.is-theirs { background: #d9dff7; color: #3a4470; }
+
+/* Waiting for a partner. */
+.pt-match { position: relative; width: 168px; height: 168px; display: flex; align-items: center; justify-content: center; }
+.pt-match-glow { position: absolute; inset: 0; border-radius: 50%; background: var(--pt-green-glow); animation: pt-pulse 1.1s ease-in-out infinite alternate; }
+@keyframes pt-pulse { from { transform: scale(0.92); opacity: 0.55; } to { transform: scale(1.08); opacity: 1; } }
+.pt-match-pair { position: relative; display: flex; align-items: center; gap: 10px; }
+.pt-match-me { width: 64px; height: 64px; border-radius: 50%; background: var(--pt-green); box-shadow: 0 5px 0 var(--pt-green-shadow); display: flex; align-items: center; justify-content: center; color: #fff; font: 800 22px 'Rubik', sans-serif; }
+.pt-match-unknown { width: 64px; height: 64px; border-radius: 50%; background: #fff; border: 3px dashed #b7bdcc; display: flex; align-items: center; justify-content: center; color: var(--pt-muted); font: 800 28px 'Rubik', sans-serif; }
+.pt-stats { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.pt-stat { background: var(--pt-card); border: 2px solid var(--pt-border); border-radius: 16px; padding: 10px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 120px; }
+.pt-stat strong { font: 800 24px 'Rubik', sans-serif; }
+.pt-stat strong.is-green { color: var(--pt-green); }
+.pt-stat span { font-size: 14px; color: var(--pt-muted); }
+
+/* Result and final screens. */
+.pt-badge { width: 96px; height: 96px; border-radius: 50%; background: var(--pt-green); box-shadow: 0 6px 0 var(--pt-green-shadow); display: flex; align-items: center; justify-content: center; color: #fff; }
+.pt-badge.is-muted { background: var(--pt-grey); box-shadow: none; color: var(--pt-grey-text); }
+.pt-title { font: 800 28px/1.2 'Rubik', sans-serif; }
+.pt-eyebrow { font: 700 15px 'Rubik', sans-serif; color: var(--pt-green-dark); }
+.pt-pay { width: 100%; background: var(--pt-green); color: #fff; border-radius: 24px; box-shadow: 0 6px 0 var(--pt-green-shadow); padding: 22px 18px; display: flex; flex-direction: column; gap: 6px; }
+.pt-pay-amount { font: 800 52px 'Rubik', sans-serif; }
+.pt-details { width: 100%; background: var(--pt-card); border: 2px solid var(--pt-border); border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; text-align: right; font-size: 15px; }
+.pt-details > div { display: flex; justify-content: space-between; gap: 12px; }
+.pt-details span { color: var(--pt-muted); }
+
+/* Entry: join form, instructions, quiz, and the messages before or instead of play. */
+.pt-header { display: flex; flex-direction: column; gap: 4px; }
+.pt-header h1 { font-size: 26px; line-height: 1.25; }
+.pt-header p { color: var(--pt-muted); font-size: 15px; }
+.pt-step { align-self: flex-start; background: var(--pt-green-soft); color: var(--pt-green-dark); border-radius: 99px; padding: 4px 12px; font: 700 13px 'Rubik', sans-serif; }
+.pt-card { background: var(--pt-card); border: 2px solid var(--pt-border); border-radius: 20px; padding: 18px 16px; display: flex; flex-direction: column; gap: 14px; }
+.pt-field { display: flex; flex-direction: column; gap: 8px; font: 700 16px 'Rubik', sans-serif; }
+.pt-field input { font: 500 18px 'Heebo', sans-serif; color: var(--pt-text); border: 3px solid var(--pt-border); border-radius: 16px; padding: 14px 16px; background: #fff; min-height: 58px; }
+.pt-field input:focus { outline: none; border-color: var(--pt-green); box-shadow: 0 0 0 4px var(--pt-green-glow); }
+.pt-instructions { font-size: 16px; line-height: 1.7; color: var(--pt-text); overflow-wrap: anywhere; }
+.pt-instructions img { max-width: 100%; height: auto; }
+.pt-question { display: flex; flex-direction: column; gap: 10px; }
+.pt-question h3 { font-size: 18px; line-height: 1.35; }
+.pt-option { display: flex; align-items: center; gap: 12px; background: #fff; border: 3px solid var(--pt-border); border-radius: 16px; padding: 12px 14px; min-height: 54px; font-size: 16px; cursor: pointer; }
+.pt-option:has(input:checked) { border-color: var(--pt-green); background: var(--pt-green-soft); }
+.pt-option input { width: 20px; height: 20px; accent-color: var(--pt-green); flex: none; margin: 0; }
+.pt-option:has(input:focus-visible) { outline: 3px solid var(--pt-blue); outline-offset: 2px; }
+.pt-icon { width: 84px; height: 84px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--pt-grey); color: var(--pt-grey-text); }
+.pt-icon.is-warning { background: var(--pt-warn-bg); color: var(--pt-warn-text); }
+.pt-resume { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: var(--pt-card); border: 2px solid var(--pt-border); border-radius: 16px; padding: 8px 12px; font-size: 14px; color: var(--pt-body); }
+.pt-resume button { appearance: none; border: 0; background: none; color: var(--pt-blue-text); font: 700 14px 'Heebo', sans-serif; text-decoration: underline; cursor: pointer; padding: 6px 0; }
+.pt-spin { animation: pt-spin 1s linear infinite; }
+@keyframes pt-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pt *, .pt *::before, .pt *::after { animation: none !important; transition: none !important; }
+  .pt-button:active:not(:disabled), .pt-choice:active:not(:disabled) { transform: none; }
+}

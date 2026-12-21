@@ -188,6 +188,9 @@ importers:
       '@fontsource/heebo':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource/rubik':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@neondatabase/serverless':
         specifier: ^1.2.2
         version: 1.2.2
@@ -578,6 +581,9 @@ packages:
 
   '@fontsource/heebo@5.3.1':
     resolution: {integrity: sha512-DkXw9EP3R1Uv5i0q97VNigodA+aN9Wk7ksCcGeIC5hj5ykbUaKHHbXLg/YFEl47bdh7Y31eVHA5hol7lUiX45w==}
+
+  '@fontsource/rubik@5.3.1':
+    resolution: {integrity: sha512-QU6umDA1tqXYF9ryLhGa7VzA2BIV6fsALfEICmj4B89N+x4cT9utW07gm1JE0raPl3FqPfbnrXoLUGEKNaiksA==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2380,6 +2386,8 @@ snapshots:
       levn: 0.4.1
 
   '@fontsource/heebo@5.3.1': {}
+
+  '@fontsource/rubik@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:
