@@ -62,7 +62,8 @@ scripts/             command-line entry points (dev, dev-api, migrate, seed)
 tests/               Vitest; tests/simulation/ is the simulation harness that pnpm simulate runs
 e2e/                 Playwright
 docs/port-map.md     Base44 -> new app map, and reference contradictions
-docs/decisions.md    answers to Q1-Q32, marked where they affect a game rule or export column
+docs/decisions.md    answers to Q1-Q41, marked where they affect a game rule or export column
+docs/data-dictionary.md  every exported column: meaning, source and values, for researchers
 docs/private/        gitignored client material
 reference/base44/    Base44 export, read-only
 .github/workflows/   CI: lint, typecheck, test:coverage and test:e2e; the schema tests and a short simulation on Postgres 18
@@ -109,7 +110,7 @@ Conventions that follow from these:
 15. Admin: one shared password (ADMIN_PASSWORD), checked on the server for every admin route, with a signed httpOnly session cookie.
 16. Per-experiment cap on concurrent participants (default 60). When full, the join page shows "הניסוי מלא כרגע, נסו שוב בעוד כמה דקות".
 
-Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q32, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
+Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q41, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
 
 ## Export columns (UTF-8 with BOM; keep these names)
 
@@ -118,7 +119,7 @@ Where these rules leave room, or where the port departs from them, the settled a
 - `events.csv`: event_id, interaction_id, interaction_number, experiment_id, participant_id, participant_identifier, event_type, action_index, action_label, is_timeout, seen_at, decision_ms, sequence, timestamp, participant_interaction_number, participant_is_test (the last two are the event participant's own number and test or learning flag, empty for start, phase and end; interaction_number stays the interaction-level number)
 - `pair_id` is stable for the same two participants across all their interactions.
 
-Where each column comes from in the schema is in `docs/port-map.md`.
+Where each column comes from in the schema is in `docs/port-map.md`; what each column means and the values it takes, for researchers, is in `docs/data-dictionary.md`.
 
 ## Database at a glance
 
