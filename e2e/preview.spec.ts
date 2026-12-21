@@ -43,7 +43,8 @@ test('the game editor previews every participant screen, for both roles, and sav
   const shots = process.env.PREVIEW_SHOTS === '1';
   for (const role of [1, 2] as const) {
     await dialog.getByRole('button', { name: `שחקן ${role}`, exact: true }).click();
-    const [mine, theirs] = role === 1 ? [['A', 'B'], ['C', 'D']] : [['C', 'D'], ['A', 'B']];
+    const sides: [readonly [string, string], readonly [string, string]] = [['A', 'B'], ['C', 'D']];
+    const [mine, theirs] = role === 1 ? sides : [sides[1], sides[0]];
     const capture = async (name: string, phone: Locator) => {
       if (shots) await phone.screenshot({ path: testInfo.outputPath(`role${role}-${name}.png`) });
     };
