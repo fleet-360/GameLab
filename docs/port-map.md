@@ -1966,7 +1966,8 @@ Stage 0 added the lint and type-check packages: `typescript` 6.0 (`typescript-es
 | `tsx` | runs `scripts/migrate.ts`, `scripts/dev-api.ts` and the seed script | stage 0 |
 | `@playwright/test` | end-to-end tests: the config and an API smoke test (`e2e/health.spec.ts`) in stage 0; the admin screens in Chromium and the admin API over HTTP from stage 2 | stage 0 |
 | `ignore` | `tests/deploy.test.ts` checks `.gitignore` and `.vercelignore` with the matcher the Vercel CLI uses | stage 0 |
-| `zod` | request validation in the handlers (proposal) | stage 2 |
+| `zod` | request validation in the handlers | stage 2 |
+| `@fontsource/heebo` | the Heebo font served with the app, weights 300-800 imported in `src/main.jsx` (Q36) | stage 3 |
 
 ### Config files
 
@@ -2151,7 +2152,7 @@ These break no numbered rule.
 
 ## Open questions
 
-Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Questions from stage 2 on start at Q33; Q33-Q36 came up in stage 2. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
+Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of stage 1, Q19 was revised and Q4 extended. `docs/decisions.md` records each answer, why it was chosen, and the rule or export column it interprets, narrows or changes. The subsections below keep the reasoning and what the other answer would have meant. Q1-Q12 came from the port decisions; Q13-Q24 came up while checking the code. Q25-Q32 came up while porting the engine in stage 1 and were settled at the start of stage 2: Q27 with the 40 s silence limit kept for a second chance not yet shown, the others as proposed. Q33-Q36 came up in stage 2 and were settled as proposed at the start of stage 3. Questions from stage 3 on start at Q37. Each stays open here, with the code following its proposal, until it is settled and moves to `docs/decisions.md`.
 
 | Q | Question | Rule | Decision |
 |---|---|---|---|
@@ -2187,10 +2188,10 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q30 | Pair the last partner again when nobody else is live? | 8 | Yes |
 | Q31 | Round amounts exactly, half away from zero? | 11 | Yes |
 | Q32 | The reference's two draws, learning interactions by own number? | 11 | Yes |
-| Q33 | Windows may not overlap from join opening to session end, not only in their join periods? | 9 | Open; the code follows the proposal (yes) |
-| Q34 | Participant cap from 2 to 1000? | 16 | Open; the code follows the proposal (yes) |
-| Q35 | The seed inserts the example games approved? | none | Open; the code follows the proposal (yes) |
-| Q36 | Serve the Heebo font from the app, not from Google Fonts? | none | Open; proposal yes, before participants use the app (stage 3); not done yet |
+| Q33 | Windows may not overlap from join opening to session end, not only in their join periods? | 9 | Yes |
+| Q34 | Participant cap from 2 to 1000? | 16 | Yes |
+| Q35 | The seed inserts the example games approved? | none | Yes |
+| Q36 | Serve the Heebo font from the app, not from Google Fonts? | none | Yes; done in stage 3 |
 
 ### Q1: Initial decision never received
 
@@ -2492,7 +2493,7 @@ Should `pnpm db:seed` insert the three example games approved, or as drafts?
 ### Q36: The Heebo font
 
 Should the app serve its font itself?
-- Reference: `src/index.css:1` loads Heebo from `fonts.googleapis.com`, so every page view, participants' included, sends the visitor's address to Google. The port kept this line unchanged.
+- Reference: `src/index.css:1` loads Heebo from `fonts.googleapis.com`, so every page view, participants' included, sends the visitor's address to Google. Stage 2 kept this line unchanged; stage 3 removed it.
 - Rule: none.
 - Proposal: yes, before participants use the app (stage 3): install the font as a package (for example `@fontsource/heebo`, the same font files), import it in `src/main.jsx`, and drop the import line. The look stays the same, nothing leaves the app's own domain, and the screens also work on a classroom network that blocks Google.
 - If no: the line stays, and participants' browsers keep contacting Google Fonts.
