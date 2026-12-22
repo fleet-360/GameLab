@@ -2,17 +2,32 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "outputDirectory": "dist",
+  "regions": [
+    "fra1"
+  ],
   "functions": {
     "api/*.ts": {
       "maxDuration": 30
     }
   },
   "rewrites": [
-    { "source": "/api/admin/:path*", "destination": "/api/admin" },
-    { "source": "/api/participant/:path*", "destination": "/api/participant" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/api/admin/:path*",
+      "destination": "/api/admin"
+    },
+    {
+      "source": "/api/participant/:path*",
+      "destination": "/api/participant"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
   ],
   "crons": [
-    { "path": "/api/sweep", "schedule": "0 3 * * *" }
+    {
+      "path": "/api/sweep",
+      "schedule": "0 3 * * *"
+    }
   ]
 }
