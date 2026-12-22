@@ -2244,11 +2244,11 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q40 | The new participant texts of stage 4: the other player's countdown, the last result's button, the paid interaction, and the refusal texts? | 6, 11, 13 | Yes |
 | Q41 | Give Preview deployments their own Neon branch now, as `CLAUDE.md` requires, instead of the hosted database? | none | Yes, before the load test; a dashboard change the researcher makes |
 | Q42 | The exports carry no game column: the experiment's id stands for its one game, as the data dictionary says? | export columns | No: game_id and game_title end every file (redesign) |
-| Q43 | The first-choice screen uses the orange "your turn" banner, not the mockup's green, so green stays for the primary button and progress? | 13 | Proposed: yes |
-| Q44 | The participant screens keep the mockups' singular copy, gendered with slashes ("את/ה", "תקבל/י") and "הוא" for the other player? | 13 | Proposed: yes |
-| Q45 | The result screen still moves on after 10 seconds (Q21), not the mockup's 8? | 13 | Proposed: yes |
-| Q46 | The redesign replaces Q40's texts: the countdown is a m:ss pill, the last result's button is "לסיכום הניסוי ({n})", and the paid interaction reads "אינטראקציית המבחן"? | 13 | Proposed: yes |
-| Q47 | The game screens' progress bar shows "N מתוך M" only; learning or test shows on the waiting and result screens? | 8, 13 | Proposed: yes |
+| Q43 | The first-choice screen uses the orange "your turn" banner, not the mockup's green, so green stays for the primary button and progress? | 13 | Yes |
+| Q44 | The participant screens keep the mockups' singular copy, gendered with slashes ("את/ה", "תקבל/י") and "הוא" for the other player? | 13 | Yes |
+| Q45 | The result screen still moves on after 10 seconds (Q21), not the mockup's 8? | 13 | Yes |
+| Q46 | The redesign replaces Q40's texts: the countdown is a m:ss pill, the last result's button is "לסיכום הניסוי ({n})", and the paid interaction reads "אינטראקציית המבחן"? | 13 | Yes |
+| Q47 | The game screens' progress bar shows "N מתוך M" only; learning or test shows on the waiting and result screens? | 8, 13 | Yes |
 
 ### Q1: Initial decision never received
 
@@ -2615,30 +2615,35 @@ Should the files name the game?
 - Today: the Choose mockup draws its banner green. The redesign brief gives green to the primary button and progress, and orange to the participant's turn.
 - Proposal: orange, with the orange tone of the screen: the first choice is the participant's decision, and one colour per state shows whose turn it is at a glance.
 - If no: the green banner of the mockup on the neutral background.
+- Answer: yes, orange (stage 6).
 
 ### Q44: Gendered copy
 
 - Today: the mockups write to one participant in the singular, with slashes for gender ("את/ה", "תקבל/י", "הוגרלת לקבל ראשון/ה"), and call the other player "הוא". The stage 4 screens used the plural ("בחרו"), which needs no slashes. Fixed texts from the rules and settled questions (rule 13, Q17, Q18, rule 16) are unchanged and stay in the plural.
 - Proposal: keep the mockups' copy, as the brief asks.
 - If no: rewrite the new texts in the plural, and say "השחקן השני" for "הוא".
+- Answer: yes, the mockups' copy (stage 6).
 
 ### Q45: The result screen's pause
 
 - Today: the Result mockup says the next interaction starts after 8 seconds; Q21 settled 10.
 - Proposal: keep 10 seconds (`RESULT_SECONDS` in `src/pages/JoinExperiment.jsx`). The screen shows the remaining seconds either way.
 - If no: 8 seconds, and change Q21.
+- Answer: yes, 10 seconds (stage 6).
 
 ### Q46: Q40's texts
 
 - Today: Q40 kept the stage 4 texts. The redesign follows the mockups: the countdown is a pill in m:ss (its accessible name keeps "נותרו {n} שניות" and "לשחקן השני נותרו {n} שניות"), the result buttons are "לאינטראקציה הבאה ({n})" and "לסיכום הניסוי ({n})", and the final screen names "אינטראקציית המבחן" or "אינטראקציית למידה". The final screen also shows the paid interaction's two choices and "{points} × {rate} ₪ לנקודה", from the participant's own interaction.
 - Proposal: yes, these replace Q40's texts.
 - If no: restore Q40's wording inside the new layout.
+- Answer: yes, these replace Q40's texts (stage 6).
 
 ### Q47: Learning or test during play
 
 - Today: the stage 4 game screen said "אינטראקציה N מתוך M · למידה". The mockups' progress bar says only "N מתוך M".
 - Proposal: follow the mockups. The waiting screen before each interaction says whether it is a learning interaction or the test, and the result screen says so again with how many are left.
 - If no: add "· למידה" or "· מבחן" after the progress label.
+- Answer: yes, as the mockups (stage 6).
 
 ### Decided without asking
 
