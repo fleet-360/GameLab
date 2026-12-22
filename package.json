@@ -22,7 +22,8 @@
     "test:e2e": "playwright test",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
-    "simulate": "tsx scripts/simulate.ts"
+    "simulate": "tsx scripts/simulate.ts",
+    "load-test": "tsx scripts/load-test.ts"
   },
   "dependencies": {
     "@fontsource/heebo": "^5.3.1",
