@@ -128,7 +128,7 @@ describe('login, session and logout (rule 15)', () => {
 
 describe('every admin route checks the session on the server', () => {
   const adminRoutes = routes.filter((route) => route.group === 'admin' && route.path !== '/api/admin/login');
-  const concrete = (path: string) => path.replace(':id', '00000000-0000-4000-8000-000000000000');
+  const concrete = (path: string) => path.replace(/:\w+/g, (name) => (name === ':file' ? 'events.csv' : '00000000-0000-4000-8000-000000000000'));
 
   it('covers every admin route but the login', () => {
     expect(adminRoutes.every((route) => route.auth === 'admin')).toBe(true);
@@ -140,6 +140,23 @@ describe('every admin route checks the session on the server', () => {
     expect(reply.status).toBe(401);
     expect(reply.body).toEqual({ error: expect.any(String) as string, code: 'unauthorized' });
   });
+
+  it.each(adminRoutes.map((route) => [route.method, route.path]))(
+    '%s %s answers 401 with a forged cookie, and with an expired session',
+    async (method, path) => {
+      const admin = client();
+      await admin.login();
+      const value = admin.cookies.get(SESSION_COOKIE) ?? '';
+      const [id = '', expires = '', signature = ''] = value.split('.');
+      const forged = client();
+      forged.cookies.set(SESSION_COOKIE, `${id}.${expires}.${signature.replace(/^./, (c) => (c === 'A' ? 'B' : 'A'))}`);
+      expect((await forged.request(method, concrete(path), {})).status).toBe(401);
+      await t.db.query(`UPDATE admin_sessions SET expires_at = created_at + interval '1 millisecond' WHERE id = $1`, [id]);
+      const reply = await admin.request(method, concrete(path), {});
+      expect(reply.status).toBe(401);
+      expect(reply.body).toMatchObject({ code: 'unauthorized' });
+    },
+  );
 
   it('checks the session before the body: no session and a bad body is still 401', async () => {
     const reply = await client().request('POST', '/api/admin/games', undefined, { 'content-type': 'text/plain' });
