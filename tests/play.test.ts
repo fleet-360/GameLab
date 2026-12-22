@@ -599,3 +599,73 @@ describe('the cron route (GET /api/sweep)', () => {
     expect(again.swept).toBe(0);
   });
 });
+
+describe('isolation: a participant reaches only their own interaction and progress (security pass)', () => {
+  it("an action on another pair's interaction is refused with 409 ended, changes nothing there, and shows nothing of it", async () => {
+    const x = await fixture();
+    const a = await pair(x, ['iso-a1', 'iso-a2']);
+    const b = await pair(x, ['iso-b1', 'iso-b2']);
+    const before = await interactionRow(b.interactionId);
+    const eventsBefore = (await eventsOf(b.interactionId)).length;
+    const bodies = [
+      { interactionId: b.interactionId, kind: 'initial', actionIndex: 0, chance: 1 },
+      { interactionId: b.interactionId, kind: 'keep', version: before.version },
+      { interactionId: b.interactionId, kind: 'change', actionIndex: 1, version: before.version },
+    ] as const;
+    for (const body of bodies) {
+      const reply = await a.role[1].action(body);
+      const state = refused(reply, 409, 'ended');
+      // The refusal carries the caller's own interaction, untouched.
+      expect(state.view.interactionId).toBe(a.interactionId);
+      expect(state.view.myAction).toBeNull();
+      for (const secret of [b.name[1], b.name[2], b.role[1].token ?? '', b.role[2].token ?? '']) expect(reply.text).not.toContain(secret);
+    }
+    const after = await interactionRow(b.interactionId);
+    expect(after.version).toBe(before.version);
+    expect((await eventsOf(b.interactionId)).length).toBe(eventsBefore);
+    // The other pair plays on as if nothing had happened.
+    expect(view(await initial(b, 1, 0))).toMatchObject({ myAction: 0 });
+  });
+
+  it('no participant reply, from the join to the payment, carries a correct answer or anything of the partner', async () => {
+    const x = await fixture({ mode: 'single', learning: 1 });
+    const one = new Player();
+    const two = new Player();
+    const texts: Array<[string, string]> = [];
+    const keep = (name: string, reply: ParticipantReply) => {
+      texts.push([name, reply.text]);
+      return reply;
+    };
+    texts.push(['experiment', (await one.experiment(x.id)).text]);
+    keep('join', await one.join(x.id, 'leak-one'));
+    keep('session', await one.session());
+    keep('quiz failed', await one.quiz([0, 0]));
+    keep('quiz passed', await one.quiz([...FIXTURE_ANSWERS]));
+    await two.join(x.id, 'leak-two');
+    await two.quiz([...FIXTURE_ANSWERS]);
+    keep('lobby, matched', await one.lobby());
+    for (let n = 0; n < 2; n++) {
+      const state = keep('state', await one.state());
+      const id = state.body.view.interactionId;
+      await two.state();
+      keep('action', await one.action({ interactionId: id, kind: 'initial', actionIndex: 0, chance: 1 }));
+      keep('state, revealed', await one.state());
+      await two.action({ interactionId: id, kind: 'initial', actionIndex: 1, chance: 1 });
+      keep('state, ended', await one.state());
+      if (n === 0) {
+        keep('lobby, next', await one.lobby());
+        await two.lobby();
+      }
+    }
+    const final = keep('session, paid', await one.session());
+    expect(final.body).toMatchObject({ status: 'done' });
+    expect(final.body.payment).not.toBeNull();
+
+    const partner = (await rows<{ id: string }>('SELECT id FROM participants WHERE experiment_id = $1 AND identifier = $2', [x.id, 'leak-two']))[0]?.id ?? '';
+    // The questions and their options are shown (the quiz needs them); which option is right never is.
+    const forbidden = ['correct_index', 'correct', 'leak-two', partner, two.token ?? ''];
+    for (const [name, text] of texts) {
+      for (const word of forbidden) expect(text, `${name} carries ${word}`).not.toContain(word);
+    }
+  });
+});

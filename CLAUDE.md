@@ -33,6 +33,7 @@ pnpm test:coverage    # pnpm test with coverage; fails if src/engine falls to 95
 pnpm test:postgres    # the schema and engine-schema tests on the Postgres server at $TEST_POSTGRES_URL (CI: postgres:18-alpine)
 pnpm simulate         # bot classes play whole experiments over HTTP on $TEST_POSTGRES_URL, checked against the engine (--bots 2,7,20 --runs 50 --parallel 15)
 pnpm test:e2e         # Playwright: the admin screens in Chromium and the API over HTTP, against the dev servers on an in-memory PGlite
+pnpm load-test        # a bot class on a deployed site, participant routes only, from this computer (--base, --experiment, --bots 60); docs/deploy.md
 pnpm db:migrate       # apply db/migrations to $DATABASE_URL (from the environment or .env)
 pnpm db:seed          # add the three example games (left alone if there), to $DATABASE_URL or else the local PGlite; stop pnpm dev first on PGlite
 pnpm build            # production build of the frontend into dist/
@@ -59,11 +60,14 @@ src/                 React + Vite frontend (screens ported from the reference)
   lib/api.ts         typed API client
 db/migrations/       NNNN_name.sql, applied in order, never edited once merged
 scripts/             command-line entry points (dev, dev-api, migrate, seed)
-tests/               Vitest; tests/simulation/ is the simulation harness that pnpm simulate runs
+tests/               Vitest; tests/simulation/ is the simulation harness that pnpm simulate runs, tests/load/ the bots of pnpm load-test
 e2e/                 Playwright
 docs/port-map.md     Base44 -> new app map, and reference contradictions
-docs/decisions.md    answers to Q1-Q42, marked where they affect a game rule or export column
+docs/decisions.md    answers to Q1-Q47, marked where they affect a game rule or export column
 docs/data-dictionary.md  every exported column: meaning, source and values, for researchers
+docs/spec-coverage.md    every spec bullet (sections 1-16) with its code and test
+docs/deploy.md       Vercel, Neon, environment variables, migrations, cron, the tested class size
+docs/operator-guide.md   the researchers' guide, in Hebrew
 docs/private/        gitignored client material
 reference/base44/    Base44 export, read-only
 .github/workflows/   CI: lint, typecheck, test:coverage and test:e2e; the schema tests and a short simulation on Postgres 18
@@ -110,7 +114,7 @@ Conventions that follow from these:
 15. Admin: one shared password (ADMIN_PASSWORD), checked on the server for every admin route, with a signed httpOnly session cookie.
 16. Per-experiment cap on concurrent participants (default 60). When full, the join page shows "הניסוי מלא כרגע, נסו שוב בעוד כמה דקות".
 
-Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q42, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
+Where these rules leave room, or where the port departs from them, the settled answers are in `docs/decisions.md` (Q1-Q47, each marked with the rule or export column it affects). A new question goes to `docs/port-map.md` until it is settled, then into `docs/decisions.md`.
 
 ## Export columns (UTF-8 with BOM; keep these names)
 

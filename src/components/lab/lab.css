@@ -123,3 +123,7 @@
 /* The participant screens keep their own button styles inside the admin dialog: exactly what participants see. */
 .game-preview-dialog .pt button:disabled{opacity:1;cursor:default}
 .game-preview-dialog .pt button{transition:transform .08s ease,box-shadow .08s ease}
+/* The preview dialog's own labels, darker for 4.5:1 contrast (axe, e2e/a11y.spec.ts). */
+.game-preview-dialog .preview-header p,.game-preview-dialog .preview-role-bar,.game-preview-dialog .preview-only-label,.game-preview-dialog .filter-tabs button{color:#5a6275}
+/* The screen tabs change colour at once: a fading tab is briefly below 4.5:1. */
+.game-preview-dialog .preview-screens button{transition:none}

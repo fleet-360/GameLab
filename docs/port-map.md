@@ -2244,11 +2244,16 @@ Q1-Q24 were settled at the end of stage 0, each as proposed. At the start of sta
 | Q40 | The new participant texts of stage 4: the other player's countdown, the last result's button, the paid interaction, and the refusal texts? | 6, 11, 13 | Yes |
 | Q41 | Give Preview deployments their own Neon branch now, as `CLAUDE.md` requires, instead of the hosted database? | none | Yes, before the load test; a dashboard change the researcher makes |
 | Q42 | The exports carry no game column: the experiment's id stands for its one game, as the data dictionary says? | export columns | No: game_id and game_title end every file (redesign) |
-| Q43 | The first-choice screen uses the orange "your turn" banner, not the mockup's green, so green stays for the primary button and progress? | 13 | Proposed: yes |
-| Q44 | The participant screens keep the mockups' singular copy, gendered with slashes ("את/ה", "תקבל/י") and "הוא" for the other player? | 13 | Proposed: yes |
-| Q45 | The result screen still moves on after 10 seconds (Q21), not the mockup's 8? | 13 | Proposed: yes |
-| Q46 | The redesign replaces Q40's texts: the countdown is a m:ss pill, the last result's button is "לסיכום הניסוי ({n})", and the paid interaction reads "אינטראקציית המבחן"? | 13 | Proposed: yes |
-| Q47 | The game screens' progress bar shows "N מתוך M" only; learning or test shows on the waiting and result screens? | 8, 13 | Proposed: yes |
+| Q43 | The first-choice screen uses the orange "your turn" banner, not the mockup's green, so green stays for the primary button and progress? | 13 | Yes |
+| Q44 | The participant screens keep the mockups' singular copy, gendered with slashes ("את/ה", "תקבל/י") and "הוא" for the other player? | 13 | Yes |
+| Q45 | The result screen still moves on after 10 seconds (Q21), not the mockup's 8? | 13 | Yes |
+| Q46 | The redesign replaces Q40's texts: the countdown is a m:ss pill, the last result's button is "לסיכום הניסוי ({n})", and the paid interaction reads "אינטראקציית המבחן"? | 13 | Yes |
+| Q47 | The game screens' progress bar shows "N מתוך M" only; learning or test shows on the waiting and result screens? | 8, 13 | Yes |
+| Q48 | Lower the participant cap's maximum from 1000 (Q34) to 60, the class size the stage-6 load test passed, until a larger test passes? | 16 | Proposed: yes |
+| Q49 | A participant left without a partner at the end of a class keeps waiting until the session ends (rule 9); the researcher sees them on the status page and may end the window? | 8, 9 | Proposed: yes |
+| Q50 | The join page shows an error on a failed join or lobby call and does not retry it by itself? | none | Proposed: yes |
+| Q51 | The admin screens outside the preview keep their current greys for now, some below 4.5:1; a follow-up darkens them and adds the admin pages to the axe scan? | none | Proposed: yes |
+| Q52 | Production keeps shipping source maps (the repository is public, and they hold only frontend code)? | none | Proposed: yes |
 
 ### Q1: Initial decision never received
 
@@ -2615,30 +2620,65 @@ Should the files name the game?
 - Today: the Choose mockup draws its banner green. The redesign brief gives green to the primary button and progress, and orange to the participant's turn.
 - Proposal: orange, with the orange tone of the screen: the first choice is the participant's decision, and one colour per state shows whose turn it is at a glance.
 - If no: the green banner of the mockup on the neutral background.
+- Answer: yes, orange (stage 6).
 
 ### Q44: Gendered copy
 
 - Today: the mockups write to one participant in the singular, with slashes for gender ("את/ה", "תקבל/י", "הוגרלת לקבל ראשון/ה"), and call the other player "הוא". The stage 4 screens used the plural ("בחרו"), which needs no slashes. Fixed texts from the rules and settled questions (rule 13, Q17, Q18, rule 16) are unchanged and stay in the plural.
 - Proposal: keep the mockups' copy, as the brief asks.
 - If no: rewrite the new texts in the plural, and say "השחקן השני" for "הוא".
+- Answer: yes, the mockups' copy (stage 6).
 
 ### Q45: The result screen's pause
 
 - Today: the Result mockup says the next interaction starts after 8 seconds; Q21 settled 10.
 - Proposal: keep 10 seconds (`RESULT_SECONDS` in `src/pages/JoinExperiment.jsx`). The screen shows the remaining seconds either way.
 - If no: 8 seconds, and change Q21.
+- Answer: yes, 10 seconds (stage 6).
 
 ### Q46: Q40's texts
 
 - Today: Q40 kept the stage 4 texts. The redesign follows the mockups: the countdown is a pill in m:ss (its accessible name keeps "נותרו {n} שניות" and "לשחקן השני נותרו {n} שניות"), the result buttons are "לאינטראקציה הבאה ({n})" and "לסיכום הניסוי ({n})", and the final screen names "אינטראקציית המבחן" or "אינטראקציית למידה". The final screen also shows the paid interaction's two choices and "{points} × {rate} ₪ לנקודה", from the participant's own interaction.
 - Proposal: yes, these replace Q40's texts.
 - If no: restore Q40's wording inside the new layout.
+- Answer: yes, these replace Q40's texts (stage 6).
 
 ### Q47: Learning or test during play
 
 - Today: the stage 4 game screen said "אינטראקציה N מתוך M · למידה". The mockups' progress bar says only "N מתוך M".
 - Proposal: follow the mockups. The waiting screen before each interaction says whether it is a learning interaction or the test, and the result screen says so again with how many are left.
 - If no: add "· למידה" or "· מבחן" after the progress label.
+- Answer: yes, as the mockups (stage 6).
+
+### Q48: The cap's maximum
+
+- Today: the experiment form and the server accept a cap from 2 to 1000 (Q34). The stage-6 load test passed with 60 participants playing at once from one IP; nothing larger was tested.
+- Proposal: lower `MAX_PARTICIPANT_CAP` (`server/handlers/admin-experiments.ts`) and the form's maximum to 60, so a class cannot be opened beyond what was tested. Raise it after a larger load test passes.
+- If no: keep 1000, and rely on `docs/deploy.md` and `docs/operator-guide.md`, which tell researchers to keep the cap at 60 or below.
+
+### Q49: The last participant without a partner
+
+- Today: in the stage-6 run one bot finished 3 of 4 interactions, because a partner's dropout cut one short (rule 7, not counted). By then every other participant had finished, so nobody was left to match it with. It keeps waiting while its page polls, and is dropped as `left_while_waiting` at the window's session end or 5 minutes after its page closes (rule 9).
+- Proposal: keep rule 9 as it is. The status page shows the participant as waiting; the researcher can end the window, which drops them with `left_while_waiting`. `docs/operator-guide.md` says so.
+- If no: a new rule, for example ending such a participant as done without payment, or paying from the interactions they completed.
+
+### Q50: Retrying a failed call
+
+- Today: a failed join or lobby call shows the error text; the participant clicks again or the page polls again. The rerun had no failed call; the first run's 21 failures came from the region mismatch.
+- Proposal: no automatic retry. A join that failed on the server may have been committed, and the second attempt would then be refused as a duplicate identifier.
+- If no: retry once after a short pause, and treat a duplicate on the retry as a success when the same browser holds the token.
+
+### Q51: Contrast in the admin screens
+
+- Today: the axe scan covers every participant screen and the participant preview, with no serious or critical issue. The admin screens around them (for example the sign-in page's grey #8b928a on white, 3.2:1) were not part of the request and still fail the contrast rule.
+- Proposal: a follow-up darkens the admin palette and adds the sign-in, games, experiments and status pages to `e2e/a11y.spec.ts`.
+- If no: do it in stage 7.
+
+### Q52: Source maps in production
+
+- Today: `vite.config.ts` builds source maps, so production serves them. They hold only the frontend's code, which the public repository already shows; `tests/bundle.test.ts` checks that they list no server code and that the bundle holds no secret.
+- Proposal: keep them, for readable stack traces when a researcher reports a problem.
+- If no: `build.sourcemap: false`.
 
 ### Decided without asking
 
