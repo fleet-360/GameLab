@@ -88,6 +88,6 @@ export default function PreviewFlow({ game, role }) {
       <span>{index + 1} / {SCREENS.length} · {SCREENS[index].label}{screen === 'instructions' && attempts === 1 ? ` · ${QUIZ_RETRY_TEXT.split('.')[0]}` : ''}</span>
       <button type="button" aria-label="המסך הבא" disabled={index === SCREENS.length - 1} onClick={() => go(SCREENS[index + 1].id)}><ChevronLeft size={18} /></button>
     </div>
-    <div className="preview-phone" data-testid="preview-phone">{render()}</div>
+    <div className="preview-phone" data-testid="preview-phone" tabIndex={0} role="region" aria-label="המסך כפי שהמשתתף רואה אותו">{render()}</div>
   </div>;
 }
